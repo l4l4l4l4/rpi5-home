@@ -1,0 +1,18 @@
+# Secrets for rpi5-home.
+# Both recipient keys sit in one age key group -> either key decrypts
+# (single group = OR semantics between its members).
+#
+#   pc        - operator workstation key (~/.config/sops/age/keys.txt), used for editing
+#   rpi5-home - derived from /etc/ssh/ssh_host_ed25519_key on the device
+#
+# If the device host key is regenerated: update the rpi5-home recipient and run
+# `sops updatekeys secrets/rpi5-home.yaml`.
+keys:
+  - &pc age1hhefe8g0gvffyzum2y7yamc030nccswrwp2a7nl0dul6luhr93hsek8jlr
+  - &rpi5-home age1ym8wl4akjvyg0p7nj00cafzwhne3mqkxuwnuu2cp2h22sjct39ns3flrw5
+creation_rules:
+  - path_regex: secrets/[^/]+\.yaml$
+    key_groups:
+      - age:
+          - *pc
+          - *rpi5-home

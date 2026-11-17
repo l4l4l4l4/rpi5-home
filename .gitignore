@@ -1,0 +1,9 @@
+result
+result-*
+.direnv/
+*.qcow2
+*.img
+/.private/
+/esphome/secrets.yaml
+/esphome/.esphome/
+/esphome/.gitignore

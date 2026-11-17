@@ -1,0 +1,170 @@
+esphome:
+  name: supermini-relay
+  friendly_name: Super Mini Relay
+  includes:
+    - controller_policy.h
+  on_shutdown:
+    priority: 700
+    then:
+      - switch.turn_off: relay_output
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  flash_mode: dio
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+web_server:
+  port: 80
+  version: 2
+  local: true
+  enable_private_network_access: false
+  include_internal: false
+  log: false
+  ota: false
+  auth:
+    username: !secret web_username
+    password: !secret web_password
+
+globals:
+  - id: time_synchronized
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+time:
+  - platform: sntp
+    id: belgrade_time
+    timezone: Europe/Belgrade
+    servers:
+      - pool.ntp.org
+    update_interval: 1h
+    on_time_sync:
+      then:
+        - globals.set:
+            id: time_synchronized
+            value: 'true'
+        - script.execute: update_relay
+        - logger.log: "SNTP synchronized; Belgrade schedule enabled"
+
+switch:
+  - platform: gpio
+    id: relay_output
+    internal: true
+    pin:
+      number: GPIO7
+      mode:
+        output: true
+        pulldown: true
+    restore_mode: ALWAYS_OFF
+
+select:
+  - platform: template
+    id: relay_mode
+    name: Relay mode
+    optimistic: true
+    restore_value: false
+    initial_option: Auto
+    options:
+      - Auto
+      - "OFF"
+      - "ON"
+    on_value:
+      then:
+        - script.execute: update_relay
+
+sensor:
+  - platform: adc
+    id: battery_voltage
+    name: Battery voltage
+    pin: GPIO3
+    attenuation: 12db
+    update_interval: 10ms
+    accuracy_decimals: 3
+    filters:
+      - multiply: 2.0
+      - sliding_window_moving_average:
+          window_size: 32
+          send_every: 32
+          send_first_at: 32
+
+binary_sensor:
+  - platform: template
+    name: Relay commanded
+    lambda: return id(relay_output).state;
+  - platform: template
+    name: Time synchronized
+    lambda: return id(time_synchronized);
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    internal: true
+    pin: GPIO8
+    num_leds: 1
+    chipset: WS2812
+    rgb_order: GRB
+    gamma_correct: 1.0
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+script:
+  - id: update_relay
+    then:
+      - lambda: |-
+          const auto now = id(belgrade_time).now();
+          const auto mode = id(relay_mode).current_option();
+          const bool requested = mode == "Auto"
+              ? controller::relay_scheduled(
+                    id(time_synchronized), now.is_valid(), now.hour * 60 + now.minute)
+              : mode == "ON" && id(time_synchronized) && now.is_valid();
+          if (requested != id(relay_output).state) {
+            id(relay_output).control(requested);
+          }
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: update_relay
+      - lambda: |-
+          const auto now = id(belgrade_time).now();
+          ESP_LOGI("controller", "local=%04d-%02d-%02dT%02d:%02d:%02d synced=%d relay=%d bat=%.3f",
+              now.year, now.month, now.day_of_month, now.hour, now.minute, now.second,
+              id(time_synchronized), id(relay_output).state, id(battery_voltage).state);
+  - interval: 10ms
+    then:
+      - lambda: |-
+          const float volts = id(battery_voltage).state;
+          const int mv = std::isfinite(volts) ? static_cast<int>(std::lround(volts * 1000.0f)) : 0;
+          const uint32_t color = controller::indicator_color(mv, esphome::millis_64());
+          static uint32_t previous = 0xFFFFFFFF;
+          if (color == previous) return;
+          previous = color;
+          auto call = id(status_led).make_call();
+          call.set_state(color != 0);
+          call.set_brightness(1.0f);
+          call.set_rgb(((color >> 16) & 255) / 255.0f,
+                       ((color >> 8) & 255) / 255.0f, (color & 255) / 255.0f);
+          call.set_transition_length(0);
+          call.set_publish(false);
+          call.set_save(false);
+          call.perform();

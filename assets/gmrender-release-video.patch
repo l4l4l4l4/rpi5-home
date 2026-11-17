@@ -1,0 +1,82 @@
+--- a/src/output_gstreamer.c
++++ b/src/output_gstreamer.c
+@@ -162,8 +162,10 @@
+ }
+ 
+ static int output_gstreamer_stop(void) {
+-	if (gst_element_set_state(player_, GST_STATE_READY) ==
++	// Release the video sink and flush pending playback messages.
++	if (gst_element_set_state(player_, GST_STATE_NULL) ==
+ 	    GST_STATE_CHANGE_FAILURE) {
++		Log_error("gstreamer", "setting stop state failed");
+ 		return -1;
+ 	} else {
+ 		return 0;
+@@ -292,8 +294,11 @@
+ 			if (play_trans_callback_) {
+ 				play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
+ 			}
+-		} else if (play_trans_callback_) {
+-			play_trans_callback_(PLAY_STOPPED);
++		} else {
++			output_gstreamer_stop();
++			if (play_trans_callback_) {
++				play_trans_callback_(PLAY_STOPPED);
++			}
+ 		}
+ 		break;
+ 
+@@ -308,6 +313,11 @@
+ 		g_error_free(err);
+ 		g_free(debug);
+ 
++		output_gstreamer_stop();
++		if (play_trans_callback_) {
++			play_trans_callback_(PLAY_STOPPED);
++		}
++
+ 		break;
+ 	}
+ 	case GST_MESSAGE_STATE_CHANGED: {
+@@ -480,19 +490,21 @@
+ 	(void)obj;
+ 	(void)userdata;
+ 
++	// Keep the current URI available for a subsequent Play after EOS.
++	if (gs_next_uri_ == NULL)
++		return;
++
+ 	Log_info("gstreamer", "about-to-finish cb: setting uri %s",
+ 		 gs_next_uri_);
+ 	free(gsuri_);
+ 	gsuri_ = gs_next_uri_;
+ 	gs_next_uri_ = NULL;
+-	if (gsuri_ != NULL) {
+-		g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
+-		if (play_trans_callback_) {
+-			// TODO(hzeller): can we figure out when we _actually_
+-			// start playing this ? there are probably a couple
+-			// of seconds between now and actual start.
+-			play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
+-		}
++	g_object_set(G_OBJECT(player_), "uri", gsuri_, NULL);
++	if (play_trans_callback_) {
++		// TODO(hzeller): can we figure out when we _actually_
++		// start playing this ? there are probably a couple
++		// of seconds between now and actual start.
++		play_trans_callback_(PLAY_STARTED_NEXT_STREAM);
+ 	}
+ }
+ 
+--- a/src/upnp_transport.c
++++ b/src/upnp_transport.c
+@@ -764,6 +764,9 @@
+ 	service_lock();
+ 	switch (fb) {
+ 	case PLAY_STOPPED:
++		output_set_next_uri("");
++		replace_var(TRANSPORT_VAR_NEXT_AV_URI, "");
++		replace_var(TRANSPORT_VAR_NEXT_AV_URI_META, "");
+ 		replace_transport_uri_and_meta("", "");
+ 		replace_current_uri_and_meta("", "");
+ 		change_transport_state(TRANSPORT_STOPPED);

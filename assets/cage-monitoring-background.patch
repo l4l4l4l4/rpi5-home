@@ -1,0 +1,115 @@
+Keep the grafana-kiosk Wayland toplevel below cast windows, including across
+browser restarts, and restore focus when a player unmaps without exiting.
+Based on Cage v0.3.1: https://github.com/cage-kiosk/cage/tree/v0.3.1
+
+--- a/view.c
++++ b/view.c
+@@ -21,6 +21,7 @@
+ #include "seat.h"
+ #include "server.h"
+ #include "view.h"
++#include "xdg_shell.h"
+ #if CAGE_HAS_XWAYLAND
+ #include "xwayland.h"
+ #endif
+@@ -33,6 +34,17 @@
+ 		return NULL;
+ 	}
+ 	return strndup(title, strlen(title));
++}
++
++bool
++view_is_background(struct cg_view *view)
++{
++	if (view->type != CAGE_XDG_SHELL_VIEW) {
++		return false;
++	}
++	struct cg_xdg_shell_view *xdg_view = (struct cg_xdg_shell_view *) view;
++	struct wlr_xdg_toplevel *toplevel = xdg_view->xdg_toplevel;
++	return toplevel && toplevel->app_id && strcmp(toplevel->app_id, "grafana-kiosk") == 0;
+ }
+ 
+ bool
+@@ -115,6 +127,13 @@
+ void
+ view_unmap(struct cg_view *view)
+ {
++	struct cg_seat *seat = view->server->seat;
++	struct cg_view *focused = seat_get_focus(seat);
++	bool refocus = focused == NULL || focused == view;
++	if (focused == view) {
++		wlr_seat_keyboard_clear_focus(seat->seat);
++	}
++
+ 	wl_list_remove(&view->link);
+ 
+ 	wl_list_remove(&view->request_activate.link);
+@@ -123,9 +142,16 @@
+ 	view->foreign_toplevel_handle = NULL;
+ 
+ 	wlr_scene_node_destroy(&view->scene_tree->node);
++	view->scene_tree = NULL;
+ 
+ 	view->wlr_surface->data = NULL;
+ 	view->wlr_surface = NULL;
++
++	/* A player may unmap its window without destroying its toplevel. */
++	if (refocus && !wl_list_empty(&view->server->views)) {
++		struct cg_view *next = wl_container_of(view->server->views.next, next, link);
++		seat_set_focus(seat, next);
++	}
+ }
+ 
+ void
+@@ -133,7 +159,13 @@
+ {
+ 	struct cg_view *view = wl_container_of(listener, view, request_activate);
+ 
+-	wlr_scene_node_raise_to_top(&view->scene_tree->node);
++	if (view_is_background(view)) {
++		if (view->server->views.next != &view->link) {
++			return;
++		}
++	} else {
++		wlr_scene_node_raise_to_top(&view->scene_tree->node);
++	}
+ 	seat_set_focus(view->server->seat, view);
+ }
+ 
+@@ -164,7 +196,12 @@
+ 		view_position(view);
+ 	}
+ 
+-	wl_list_insert(&view->server->views, &view->link);
++	if (view_is_background(view)) {
++		wl_list_insert(view->server->views.prev, &view->link);
++		wlr_scene_node_lower_to_bottom(&view->scene_tree->node);
++	} else {
++		wl_list_insert(&view->server->views, &view->link);
++	}
+ 
+ 	view->foreign_toplevel_handle = wlr_foreign_toplevel_handle_v1_create(view->server->foreign_toplevel_manager);
+ 	if (!view->foreign_toplevel_handle)
+--- a/view.h
++++ b/view.h
+@@ -50,6 +50,7 @@
+ };
+ 
+ char *view_get_title(struct cg_view *view);
++bool view_is_background(struct cg_view *view);
+ bool view_is_primary(struct cg_view *view);
+ bool view_is_transient_for(struct cg_view *child, struct cg_view *parent);
+ void view_activate(struct cg_view *view, bool activate);
+--- a/seat.c
++++ b/seat.c
+@@ -930,6 +930,10 @@
+ 	struct cg_view *prev_view = seat_get_focus(seat);
+ 
+ 	if (!view || prev_view == view) {
++		return;
++	}
++	/* Background views stay at the tail, including when a client restarts. */
++	if (view_is_background(view) && server->views.next != &view->link) {
+ 		return;
+ 	}
+ 

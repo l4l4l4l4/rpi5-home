@@ -1,0 +1,98 @@
+--- a/lib/dnssd.c
++++ b/lib/dnssd.c
+@@ -27,6 +27,9 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include <assert.h>
++#include <errno.h>
++#include <poll.h>
++#include <pthread.h>
+ 
+ #ifdef HAVE_CONFIG_H
+ #include "config.h"
+@@ -270,6 +273,67 @@
+     return dnssd;
+ }
+ 
++
++typedef int (DNSSD_STDCALL *DNSServiceProcessResult_t)(DNSServiceRef sdRef);
++typedef int (DNSSD_STDCALL *DNSServiceRefSockFD_t)(DNSServiceRef sdRef);
++
++static DNSServiceProcessResult_t dnssd_process_result;
++static DNSServiceRefSockFD_t dnssd_ref_sockfd;
++
++/* avahi-compat-libdns_sd opens one system-bus connection per DNSServiceRef and
++ * only drains it from DNSServiceProcessResult. UxPlay registers and never
++ * calls that, so NameOwnerChanged signals fill the uid D-Bus quota and the
++ * broker then disconnects every other publisher, including shairport-sync.
++ */
++static int
++dnssd_load_drain(dnssd_t *dnssd)
++{
++    if (dnssd_process_result && dnssd_ref_sockfd)
++        return 1;
++#if USE_LIBDL
++    dnssd_process_result = (DNSServiceProcessResult_t)dlsym(dnssd->module, "DNSServiceProcessResult");
++    dnssd_ref_sockfd = (DNSServiceRefSockFD_t)dlsym(dnssd->module, "DNSServiceRefSockFD");
++#else
++    dnssd_process_result = &DNSServiceProcessResult;
++    dnssd_ref_sockfd = &DNSServiceRefSockFD;
++#endif
++    return dnssd_process_result && dnssd_ref_sockfd;
++}
++
++static void *
++dnssd_drain(void *arg)
++{
++    DNSServiceRef ref = arg;
++    int fd = dnssd_ref_sockfd(ref);
++    struct pollfd pfd;
++
++    pfd.fd = fd;
++    pfd.events = POLLIN;
++    for (;;) {
++        int ready = poll(&pfd, 1, -1);
++        if (ready < 0) {
++            if (errno == EINTR)
++                continue;
++            break;
++        }
++        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
++            break;
++        if ((pfd.revents & POLLIN) && dnssd_process_result(ref) != 0)
++            break;
++    }
++    return NULL;
++}
++
++static void
++dnssd_start_drain(dnssd_t *dnssd, DNSServiceRef ref)
++{
++    pthread_t thread;
++    if (!ref || !dnssd_load_drain(dnssd))
++        return;
++    if (pthread_create(&thread, NULL, dnssd_drain, ref) == 0)
++        pthread_detach(thread);
++}
++
+ void
+ dnssd_destroy(dnssd_t *dnssd)
+ {
+@@ -353,6 +417,8 @@
+                                                           dnssd->TXTRecordGetBytesPtr(&dnssd->raop_record),
+                                                           NULL, NULL);
+ 
++    if (retval == 0)
++        dnssd_start_drain(dnssd, dnssd->raop_service);
+     return (int) retval;   /* error codes are listed in Apple's dns_sd.h */
+ }
+ 
+@@ -406,6 +472,8 @@
+                                                            dnssd->TXTRecordGetBytesPtr(&dnssd->airplay_record),
+                                                            NULL, NULL);
+ 
++    if (retval == 0)
++        dnssd_start_drain(dnssd, dnssd->airplay_service);
+     return (int) retval;   /* error codes are listed in Apple's dns_sd.h */
+ }
+ 
