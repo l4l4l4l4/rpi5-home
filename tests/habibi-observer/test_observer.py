@@ -115,6 +115,7 @@ class ObserverFixture(unittest.TestCase):
         command = [sys.executable, str(ROOT / "observer.py"),
                    "--state-dir", str(self.state_dir), "--target", target or self.base,
                    "--api-base", self.base, "--timeout", "1",
+                   "--chat-id", "-1003949963191", "--probe-name", "rpi5-home",
                    "--failures", "2", "--recoveries", "2"]
         if ca:
             command += ["--ca-file", str(self.cert)]
@@ -155,8 +156,9 @@ class ObserverFixture(unittest.TestCase):
         self.assertTrue(self.state()["active"])
         self.tick()
         self.assertEqual(len(self.server.accepted), 2)
-        self.assertIn("восстановлена", self.server.accepted[-1]["text"])
-        self.assertEqual(self.server.accepted[-1]["chat_id"], "7251088951")
+        self.assertIn("снова доступен", self.server.accepted[-1]["text"])
+        self.assertEqual(self.server.accepted[-1]["chat_id"], "-1003949963191")
+        self.assertIn("rpi5-home", self.server.accepted[-1]["text"])
         self.assertIsNone(self.state()["incident"])
         self.assertEqual((self.state_dir / "state.json").stat().st_mode & 0o777, 0o600)
 
@@ -211,9 +213,9 @@ class ObserverFixture(unittest.TestCase):
         self.assertFalse(self.state()["fire_delivered"])
         self.server.notify_mode = "ok"
         self.tick()
-        self.assertIn("наблюдалась", self.server.accepted[-1]["text"])
+        self.assertIn("недоступен", self.server.accepted[-1]["text"])
         self.tick()
-        self.assertIn("восстановлена", self.server.accepted[-1]["text"])
+        self.assertIn("снова доступен", self.server.accepted[-1]["text"])
 
     def test_flaps_are_bounded_while_notification_is_unavailable(self):
         self.server.notify_mode = "disconnect"

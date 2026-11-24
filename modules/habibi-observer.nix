@@ -1,6 +1,7 @@
-{ pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
+  cfg = config.services.habibiObserver;
   credential = "/var/lib/habibi-observer-secrets/telegram_bot_token.cred";
   provisionCredential = pkgs.writeShellApplication {
     name = "habibi-observer-provision-credential";
@@ -12,6 +13,20 @@ let
   };
 in
 {
+  options.services.habibiObserver = {
+    chatId = lib.mkOption {
+      type = lib.types.strMatching "-?[0-9]{1,20}";
+      default = "-1003949963191";
+      description = "Telegram chat that receives availability notifications (the shared \"monitoring\" supergroup). The bot must be a member of it.";
+    };
+    probeName = lib.mkOption {
+      type = lib.types.str;
+      default = config.networking.hostName;
+      description = "Probe location shown in notification messages.";
+    };
+  };
+
+  config = {
   # Existing Wi-Fi and SSH remain sops-nix boot secrets. The observer token uses a
   # host-bound encrypted systemd credential, never a fabricated SOPS field.
   # Keep preactivation provisioning in the closure without adding unrelated
@@ -47,7 +62,7 @@ in
       StateDirectoryMode = "0700";
       UMask = "0077";
       LoadCredentialEncrypted = "telegram_bot_token:${credential}";
-      ExecStart = "${pkgs.python3}/bin/python3 ${../assets/habibi-observer/observer.py} --target https://lalala.ing/ --state-dir /var/lib/habibi-observer --timeout 5 --failures 3 --recoveries 2";
+      ExecStart = "${pkgs.python3}/bin/python3 ${../assets/habibi-observer/observer.py} --target https://lalala.ing/ --state-dir /var/lib/habibi-observer --timeout 5 --failures 3 --recoveries 2 --chat-id ${cfg.chatId} --probe-name ${lib.escapeShellArg cfg.probeName}";
       TimeoutStartSec = "20s";
       NoNewPrivileges = true;
       PrivateTmp = true;
@@ -81,5 +96,6 @@ in
       AccuracySec = "1s";
       Unit = "habibi-observer.service";
     };
+  };
   };
 }

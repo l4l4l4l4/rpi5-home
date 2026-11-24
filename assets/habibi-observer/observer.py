@@ -7,13 +7,14 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
 
-OWNER_CHAT = "7251088951"
 SCHEMA = 1
+CHAT_ID = re.compile(r"-?[0-9]{1,20}")
 
 
 def quote(value):
@@ -144,19 +145,41 @@ def observe(state, healthy, reason, failures, recoveries):
                 state["incident"] = now
 
 
-def notification(state, recoveries):
+REASONS = {"dns": "🔎 DNS не резолвится", "connect": "🔌 нет соединения",
+           "timeout": "⏳ таймаут", "tls": "🔒 ошибка TLS",
+           "response-too-large": "📦 слишком большой ответ", "transport": "⚠️ сетевая ошибка"}
+
+
+def describe(reason):
+    if reason.startswith("http-"):
+        return "💥 HTTP " + reason[5:]
+    return REASONS.get(reason, "⚠️ " + reason)
+
+
+def hhmm(iso):
+    return datetime.fromisoformat(iso).strftime("%H:%M UTC")
+
+
+def minutes(start, end):
+    seconds = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    return max(1, round(seconds / 60))
+
+
+def notification(state, recoveries, probe):
     if state["incident"] is None:
         return None, None
-    scope = "Представительная HTTP/TLS-доступность, не все сервисы Habibi."
+    host = urlsplit(state["target"]).hostname
+    source = f"📡 внешняя проба: {probe}"
     if not state["fire_delivered"]:
-        text = ("Habibi: наблюдалась потеря внешней доступности\n"
-                f"{state['target']}\nС {state['incident']}; эпизодов: {state['episodes']}.\n"
-                f"Последняя проба: {state['reason']}.\n{scope}")
+        text = (f"🚨 {host} недоступен\n{source}\n"
+                f"{describe(state['reason'])} · с {hhmm(state['incident'])}"
+                f" · эпизодов: {state['episodes']}")
         return "firing", text
     # A single good sample during an active incident must not announce recovery.
     if not state["active"] and state["good"] >= recoveries:
-        text = ("Habibi: HTTP/TLS-доступность восстановлена по внешней пробе\n"
-                f"{state['target']}\nНа {state['observed']}; эпизодов: {state['episodes']}.\n{scope}")
+        text = (f"✅ {host} снова доступен\n{source}\n"
+                f"⏱ простой ~{minutes(state['incident'], state['observed'])} мин"
+                f" · эпизодов: {state['episodes']}")
         return "recovery", text
     return None, None
 
@@ -184,12 +207,12 @@ def run(args):
         status, _, reason = request(args.target, args.timeout, args.ca_file)
         observe(state, status == 200, reason, args.failures, args.recoveries)
         save_state(path, state)  # Outage and pending delivery survive process/power loss.
-        kind, text = notification(state, args.recoveries)
+        kind, text = notification(state, args.recoveries, args.probe_name)
         delivery = "none"
         if kind:
             url = args.api_base.rstrip("/") + "/bot" + token + "/sendMessage"
             status, body, send_reason = request(url, args.timeout, args.ca_file,
-                                                {"chat_id": OWNER_CHAT, "text": text})
+                                                {"chat_id": args.chat_id, "text": text})
             try:
                 response = json.loads(body)
                 accepted = (status == 200 and isinstance(response, dict)
@@ -223,9 +246,15 @@ def main():
     parser.add_argument("--recoveries", type=int, default=2)
     parser.add_argument("--api-base", type=https_url, default="https://api.telegram.org")
     parser.add_argument("--ca-file", type=Path)
+    parser.add_argument("--chat-id", required=True,
+                        help="Telegram chat for notifications (monitoring group), e.g. -100123...")
+    parser.add_argument("--probe-name", default=socket.gethostname(),
+                        help="Where the probe runs; shown in messages")
     args = parser.parse_args()
     if not 1 <= args.timeout <= 10 or not 1 <= args.failures <= 20 or not 1 <= args.recoveries <= 20:
         parser.error("timeout must be 1..10 and streak thresholds 1..20")
+    if not CHAT_ID.fullmatch(args.chat_id):
+        parser.error("chat-id must be a numeric Telegram chat id")
     try:
         return run(args)
     except (OSError, ValueError, TypeError, KeyError):
