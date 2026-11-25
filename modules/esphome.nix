@@ -3,7 +3,7 @@
   services.esphome = {
     enable = true;
     package = import ../esphome/package.nix { inherit pkgs; deviceBuilder = true; };
-    address = "100.64.0.5";
+    address = "100.80.29.52"; # NetBird IP of rpi5-home
     remoteBuildAddress = config.services.esphome.address;
     openFirewall = false;
     environmentFile = config.sops.secrets.esphome_dashboard_env.path;

@@ -157,7 +157,7 @@ make deploy          # activates; wpa_supplicant restarts when its secret change
 
 If the device's SSH host key is ever regenerated, update the `rpi5-home` recipient in `.sops.yaml` and run `sops updatekeys secrets/rpi5-home.yaml`. For emergency access, `~/.ssh/authorized_keys` on the device is also honored by sshd.
 
-Tailscale enrollment is runtime-only: enroll interactively or via a protected one-shot deployment credential. Never add an auth key to this flake. No Grafana token, cookie, password, or authenticated URL belongs on this host.
+NetBird enrollment is runtime-only: `sudo netbird up --management-url https://netbird.lalala.ing --setup-key <one-off key>`. Never add an auth key to this flake. No Grafana token, cookie, password, or authenticated URL belongs on this host.
 
 ## Validate and build
 
@@ -176,7 +176,7 @@ Required CI runs only `bash tests/http-smoke.sh` (locally `make smoke-http`)
 on the existing `habibi-shell` runner, with a five-minute job timeout.
 Its three TLS-verifying curl requests require
 exact HTTP200, each with a three-second connect/eight-second total bound.
-Grafana is pinned to its existing private ingress `100.64.0.1`, including when the
+Grafana is pinned to its existing private ingress `100.80.108.131` (NetBird), including when the
 runner is on that server. This checks the currently served homepage, Grafana
 health and playlist object; it does not validate the candidate Nix closure or
 prove the physical display. It has no deployment, provisioning or activation.
@@ -210,7 +210,7 @@ Cage is active and both tty1 getty names remain masked; dry activation is insuff
 
 Domoticz was deliberately removed by the owner. Its service and TCP 8080 opening are no longer declared; do not re-enable it when deploying the rest of this configuration.
 
-`services.esphome` runs the pinned native ESPHome Device Builder 1.24.0 with ESPHome CLI 2026.9.1, not a container or separate Nix profile. ESPHome no longer includes the legacy Dashboard, so the service must not use the CLI as its server executable. The authenticated Dashboard binds only to the Pi's tailnet address at `http://100.64.0.5:6052/`; the Device Builder's build listener also binds only to `100.64.0.5` (port 6055), with no new firewall opening. Login is `admin`; recover its password from the encrypted `esphome_dashboard_env` value or the operator's ignored `.private/esphome-dashboard.env`. Never reuse the Wi-Fi password as the Dashboard password.
+`services.esphome` runs the pinned native ESPHome Device Builder 1.24.0 with ESPHome CLI 2026.9.1, not a container or separate Nix profile. ESPHome no longer includes the legacy Dashboard, so the service must not use the CLI as its server executable. The authenticated Dashboard binds only to the Pi's NetBird address at `http://100.80.29.52:6052/`; the Device Builder's build listener also binds only to `100.80.29.52` (port 6055), with no new firewall opening. Login is `admin`; recover its password from the encrypted `esphome_dashboard_env` value or the operator's ignored `.private/esphome-dashboard.env`. Never reuse the Wi-Fi password as the Dashboard password.
 
 The service owns `/var/lib/esphome`. It seeds `supermini-relay.yaml` and `controller_policy.h` only when missing, preserving subsequent Dashboard edits. This writable directory, including `.esphome`, is application state and must be backed up for recovery. Export intentional Dashboard configuration changes back into this repository before replacing a device. `secrets.yaml` links to the read-only sops-nix runtime secret: change credentials through SOPS/Nix, not the Dashboard secrets editor. Credentials never enter the Nix store. The encrypted repository values target both the existing workstation and Pi age recipients.
 
@@ -502,7 +502,7 @@ The dedicated Chromium profile persists caches across outages, but it stores no 
 
 ## Native Node-RED
 
-`services.node-red` uses the pinned native Nix package and a system service, without containers, separate Nix profiles or runtime npm installation. The authenticated editor listens only at `http://100.64.0.5:1880/` on the Pi's tailnet address; no public/LAN firewall port is added.
+`services.node-red` uses the pinned native Nix package and a system service, without containers, separate Nix profiles or runtime npm installation. The authenticated editor listens only at `http://100.80.29.52:1880/` on the Pi's NetBird address; no public/LAN firewall port is added.
 
 The login is `admin`. The operator's ignored `.private/node-red-login.json` contains its generated password; it can also be recovered by decrypting the `node_red_login` value in `secrets/node-red.yaml` with the existing operator age key. The service receives only the bcrypt user configuration and stable flow-credential encryption key through a systemd credential sourced from sops-nix. Never place either password or credential key in `settings.js` or the Nix store.
 

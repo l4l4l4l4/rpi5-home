@@ -6,7 +6,7 @@ const credentials = JSON.parse(fs.readFileSync(
   path.join(process.env.CREDENTIALS_DIRECTORY, "admin.json"), "utf8"));
 
 module.exports = {
-  uiHost: "100.64.0.5",
+  uiHost: "100.80.29.52", // NetBird IP of rpi5-home
   flowFile: "flows.json",
   credentialSecret: credentials.credential_secret,
   adminAuth: {

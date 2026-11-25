@@ -152,6 +152,8 @@ in
   };
 
   services.netbird.enable = true;
+  # NetBird ACLs gate wt0; tailscale used to open its own netfilter chain.
+  networking.firewall.trustedInterfaces = [ "wt0" ];
 
   services.grafanaKiosk.enable = true;
 

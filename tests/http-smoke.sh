@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Match the existing services/blackbox private Grafana ingress contract.
 for url in https://lalala.ing/ https://monitor.lalala.ing/api/health https://monitor.lalala.ing/api/playlists/habibi-tv; do
-    status=$(curl --resolve monitor.lalala.ing:443:100.64.0.1 --proto '=https' \
+    status=$(curl --resolve monitor.lalala.ing:443:100.80.108.131 --proto '=https' \
         --connect-timeout 3 --max-time 8 --fail --silent --show-error \
         --output /dev/null --write-out '%{http_code}' "$url")
     if [[ "$status" != 200 ]]; then
