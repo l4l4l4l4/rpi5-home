@@ -381,11 +381,11 @@ in
     systemd.services.cage-tty1 = {
       after = [
         "network-online.target"
-        "tailscaled.service"
+        "netbird.service"
       ];
       wants = [
         "network-online.target"
-        "tailscaled.service"
+        "netbird.service"
       ];
       serviceConfig = {
         Restart = "always";

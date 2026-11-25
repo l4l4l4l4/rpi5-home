@@ -22,8 +22,8 @@
   };
 
   systemd.services.esphome = {
-    after = [ "tailscaled.service" ];
-    wants = [ "tailscaled.service" ];
+    after = [ "netbird.service" ];
+    wants = [ "netbird.service" ];
     serviceConfig.RestartSec = 5;
     # Seed editable application state only once; never overwrite Dashboard edits.
     preStart = ''

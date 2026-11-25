@@ -14,8 +14,8 @@
   };
 
   systemd.services.node-red = {
-    after = [ "tailscaled.service" ];
-    wants = [ "tailscaled.service" ];
+    after = [ "netbird.service" ];
+    wants = [ "netbird.service" ];
     serviceConfig = {
       LoadCredential = [ "admin.json:${config.sops.secrets.node_red_admin.path}" ];
       StateDirectoryMode = "0750";
