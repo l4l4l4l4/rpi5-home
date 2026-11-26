@@ -92,7 +92,19 @@ select:
       then:
         - script.execute: update_relay
 
+i2c:
+  sda: GPIO19
+  scl: GPIO20
+  scan: true
+
 sensor:
+  - platform: scd4x
+    co2:
+      name: CO2
+    temperature:
+      name: Temperature
+    humidity:
+      name: Humidity
   - platform: adc
     id: battery_voltage
     name: Battery voltage
