@@ -18,16 +18,29 @@ let
   package = if deviceBuilder then builder else pkgs.esphome;
   executable = if deviceBuilder then "esphome-device-builder" else "esphome";
 in
-pkgs.writeShellScriptBin executable ''
-  # The pinned PlatformIO interpreter contains its dependencies, but not itself.
-  # SDK installer subprocesses also import platformio.project.config.
-  export PYTHONPATH="${pkgs.platformio-core}/${pkgs.python3.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}"
-  ${pkgs.lib.optionalString deviceBuilder ''
-    export ESPHOME_USERNAME="''${ESPHOME_USERNAME:-''${USERNAME-}}"
-    export ESPHOME_PASSWORD="''${ESPHOME_PASSWORD:-''${PASSWORD-}}"
-    : "''${ESPHOME_USERNAME:?Dashboard username is required}"
-    : "''${ESPHOME_PASSWORD:?Dashboard password is required}"
-    unset USERNAME PASSWORD
-  ''}
-  exec ${pkgs.lib.getExe package} "$@"
+pkgs.runCommand executable { } ''
+  mkdir -p "$out/bin"
+  {
+    echo "#!${pkgs.runtimeShell} -e"
+    # The pinned PlatformIO interpreter contains its dependencies, but not itself.
+    # SDK installer subprocesses also import platformio.project.config.
+    echo 'export PYTHONPATH="${pkgs.platformio-core}/${pkgs.python3.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}"'
+    ${pkgs.lib.optionalString deviceBuilder ''
+      cat <<'EOF'
+export ESPHOME_USERNAME="''${ESPHOME_USERNAME:-''${USERNAME-}}"
+export ESPHOME_PASSWORD="''${ESPHOME_PASSWORD:-''${PASSWORD-}}"
+: "''${ESPHOME_USERNAME:?Dashboard username is required}"
+: "''${ESPHOME_PASSWORD:?Dashboard password is required}"
+unset USERNAME PASSWORD
+EOF
+    ''}
+    # Work around upstream nixpkgs double-quoting of makeWrapperArgs values
+    # (which sets PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION="'python'" and breaks protobuf/validate_tz).
+    sed -E \
+      -e '1d' \
+      -e "s|^export PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=.*|export PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION='python'|" \
+      -e "s|^export ESPHOME_USE_SUBPROCESS=.*|export ESPHOME_USE_SUBPROCESS=|" \
+      "${pkgs.lib.getExe package}"
+  } > "$out/bin/${executable}"
+  chmod +x "$out/bin/${executable}"
 ''
