@@ -139,16 +139,35 @@ in
       # password backend, so no secret enters the Nix store or this repository.
       secretsFile = "/run/secrets/wpa_supplicant.conf";
       networks = {
-        "ZvezApart" = {
+        "ZvezApart 5Ghz" = {
           pskRaw = "ext:psk_home";
           priority = 100;
         };
-        "ZvezApart 5Ghz" = {
+        "ZvezApart" = {
           pskRaw = "ext:psk_home";
           priority = 10;
         };
       };
     };
+    # Prefer wired Ethernet; only bring Wi-Fi up when no Ethernet carrier is present.
+    dhcpcd.runHook = ''
+      if [ "$interface" = "end0" ] || [ "$interface" = "eth0" ]; then
+        case "$reason" in
+          CARRIER|BOUND|RENEW|REBIND|REBOOT)
+            ${pkgs.systemd}/bin/systemctl stop --no-block wpa_supplicant.service || true
+            for iface in wld0 wlan0; do
+              [ -d "/sys/class/net/$iface" ] && ${pkgs.iproute2}/bin/ip link set "$iface" down || true
+            done
+            ;;
+          NOCARRIER)
+            for iface in wld0 wlan0; do
+              [ -d "/sys/class/net/$iface" ] && ${pkgs.iproute2}/bin/ip link set "$iface" up || true
+            done
+            ${pkgs.systemd}/bin/systemctl start --no-block wpa_supplicant.service || true
+            ;;
+        esac
+      fi
+    '';
   };
 
   services.netbird.enable = true;

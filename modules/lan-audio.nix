@@ -1,7 +1,7 @@
 { config, lib, pkgs, ... }:
 let
   name = "rpi5-home";
-  lanInterfaces = [ "wlan0" "end0" "eth0" ];
+  lanInterfaces = [ "wlan0" "wld0" "end0" "eth0" ];
   sink = "alsa_output.usb-Roland_UA-22-00.analog-stereo";
   # Undrained avahi-compat sockets fill the uid D-Bus quota and disconnect
   # every other AirPlay publisher. Keep those two connections read.
@@ -17,13 +17,18 @@ let
   airplayConfig = (pkgs.formats.libconfig { }).generate "lan-airplay.conf" {
     general = {
       inherit name;
-      output_backend = "pulseaudio";
+      output_backend = "pipewire";
       mdns_backend = "avahi";
       port = 5000;
       udp_port_base = 6001;
       udp_port_range = 10;
+      audio_backend_buffer_desired_length_in_seconds = 0.08;
     };
-    pulseaudio.sink = sink;
+    pipewire = {
+      application_name = "Shairport Sync";
+      node_name = "Shairport Sync";
+      sink_target = sink;
+    };
   };
   receiver = target: description: command: {
     inherit description;
