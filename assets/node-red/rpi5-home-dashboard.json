@@ -1,0 +1,88 @@
+[
+  {"id":"7270693500000001","type":"tab","label":"Дом · Dashboard 2","disabled":false,"info":""},
+  {"id":"7270693500000002","type":"ui-base","name":"Дом","path":"/dashboard","includeClientData":false,"headerContent":"page","showReconnectNotification":true,"showDisconnectNotification":true,"notificationDisplayTime":5,"allowInstall":false},
+  {
+    "id":"7270693500000003","type":"ui-theme","name":"Дом",
+    "colors":{"surface":"#ffffff","primary":"#236756","bgPage":"#f5f7f6","groupBg":"#ffffff","groupOutline":"#d8e3de"},
+    "sizes":{"density":"default","pagePadding":"12px","groupGap":"12px","groupBorderRadius":"6px","widgetGap":"12px"}
+  },
+  {"id":"7270693500000004","type":"ui-page","name":"Дом","ui":"7270693500000002","path":"/home","icon":"home","layout":"grid","theme":"7270693500000003","order":1,"visible":true,"disabled":false},
+  {"id":"7270693500000005","type":"ui-group","name":"Реле","page":"7270693500000004","width":"12","order":1,"showTitle":true,"visible":true,"disabled":false},
+  {"id":"7270693500000006","type":"ui-group","name":"Воздух","page":"7270693500000004","width":"12","order":2,"showTitle":true,"visible":true,"disabled":false},
+  {
+    "id":"7270693500000010","type":"esphome-device","name":"Super Mini Relay","host":"supermini-relay.local","port":"6053",
+    "loglevel":"0","logdump":false,"ble":false,"reconnect":30,"ping":20,"suppressErrors":false
+  },
+  {
+    "id":"7270693500000011","type":"esphome-device","name":"NMK99","host":"esp32-cam-scd40.local","port":"6053",
+    "loglevel":"0","logdump":false,"ble":false,"reconnect":30,"ping":20,"suppressErrors":false
+  },
+  {
+    "id":"7270693500000020","type":"esphome-in","z":"7270693500000001","name":"Super Mini Relay: сущности","device":"7270693500000010",
+    "entity":"all-entities","topic":"Super Mini Relay","x":160,"y":80,"wires":[["7270693500000030","7270693500000031"]]
+  },
+  {
+    "id":"7270693500000021","type":"esphome-in","z":"7270693500000001","name":"NMK99: сущности","device":"7270693500000011",
+    "entity":"all-entities","topic":"NMK99","x":150,"y":140,"wires":[["7270693500000030"]]
+  },
+  {
+    "id":"7270693500000022","type":"esphome-in","z":"7270693500000001","name":"Связь с реле","device":"7270693500000010",
+    "entity":"status","topic":"relay-connection","x":140,"y":240,"wires":[["7270693500000031"]]
+  },
+  {
+    "id":"7270693500000030","type":"function","z":"7270693500000001","name":"Три измерения SCD40","outputs":3,
+    "func":"const state = msg.payload?.state;\nif (msg.payload?.missingState || !Number.isFinite(state)) return null;\nconst point = { topic: msg.topic, payload: state };\nswitch (msg.entity?.name) {\n    case 'CO2': return [point, null, null];\n    case 'Temperature': return [null, point, null];\n    case 'Humidity': return [null, null, point];\n    default: return null;\n}",
+    "x":440,"y":100,"wires":[["7270693500000040"],["7270693500000041"],["7270693500000042"]]
+  },
+  {
+    "id":"7270693500000031","type":"function","z":"7270693500000001","name":"Показать состояние реле","outputs":2,
+    "func":"const state = msg.payload?.state;\nif (msg.topic === 'relay-connection') {\n    const online = state === 'connected';\n    return [online ? null : { payload: 'Нет связи' }, { enabled: online }];\n}\nif (msg.entity?.name !== 'Relay commanded' || msg.payload?.missingState || typeof state !== 'boolean') return null;\nreturn [{ payload: state ? 'Вкл' : 'Выкл' }, null];",
+    "x":460,"y":240,"wires":[["7270693500000050"],["7270693500000051","7270693500000052"]]
+  },
+  {
+    "id":"7270693500000040","type":"ui-chart","z":"7270693500000001","group":"7270693500000006","name":"CO₂","label":"CO₂, ppm",
+    "order":1,"chartType":"line","category":"topic","categoryType":"msg","xAxisType":"time","xAxisPropertyType":"timestamp","xAxisFormatType":"{HH}:{mm}",
+    "yAxisProperty":"payload","yAxisPropertyType":"msg","action":"append","showLegend":true,"pointShape":"circle","pointRadius":2,
+    "removeOlder":12,"removeOlderUnit":"3600","removeOlderPoints":1440,"width":12,"height":6,
+    "colors":["#236756","#2b63a3"],"textColorDefault":true,"gridColorDefault":true,"x":750,"y":60,"wires":[[]]
+  },
+  {
+    "id":"7270693500000041","type":"ui-chart","z":"7270693500000001","group":"7270693500000006","name":"Температура","label":"Температура, °C",
+    "order":2,"chartType":"line","category":"topic","categoryType":"msg","xAxisType":"time","xAxisPropertyType":"timestamp","xAxisFormatType":"{HH}:{mm}",
+    "yAxisProperty":"payload","yAxisPropertyType":"msg","action":"append","showLegend":true,"pointShape":"circle","pointRadius":2,
+    "removeOlder":12,"removeOlderUnit":"3600","removeOlderPoints":1440,"width":6,"height":6,
+    "colors":["#236756","#2b63a3"],"textColorDefault":true,"gridColorDefault":true,"x":780,"y":110,"wires":[[]]
+  },
+  {
+    "id":"7270693500000042","type":"ui-chart","z":"7270693500000001","group":"7270693500000006","name":"Влажность","label":"Влажность, %",
+    "order":3,"chartType":"line","category":"topic","categoryType":"msg","xAxisType":"time","xAxisPropertyType":"timestamp","xAxisFormatType":"{HH}:{mm}",
+    "yAxisProperty":"payload","yAxisPropertyType":"msg","action":"append","showLegend":true,"pointShape":"circle","pointRadius":2,
+    "removeOlder":12,"removeOlderUnit":"3600","removeOlderPoints":1440,"width":6,"height":6,
+    "colors":["#236756","#2b63a3"],"textColorDefault":true,"gridColorDefault":true,"x":770,"y":160,"wires":[[]]
+  },
+  {
+    "id":"7270693500000050","type":"ui-text","z":"7270693500000001","group":"7270693500000005","name":"Выход реле","label":"Выход ESPHome",
+    "order":1,"width":6,"height":1,"layout":"row-spread","value":"payload","valueType":"msg","x":770,"y":240,"wires":[]
+  },
+  {
+    "id":"7270693500000051","type":"ui-button","z":"7270693500000001","group":"7270693500000005","name":"Вкл","label":"Вкл",
+    "order":2,"width":3,"height":1,"enableClick":true,"emulateClick":false,"payload":"ON","payloadType":"str",
+    "icon":"","iconPosition":"left","tooltip":"","topic":"","topicType":"str",
+    "x":750,"y":300,"wires":[["7270693500000060"]]
+  },
+  {
+    "id":"7270693500000052","type":"ui-button","z":"7270693500000001","group":"7270693500000005","name":"Выкл","label":"Выкл",
+    "order":3,"width":3,"height":1,"enableClick":true,"emulateClick":false,"payload":"OFF","payloadType":"str",
+    "icon":"","iconPosition":"left","tooltip":"","topic":"","topicType":"str",
+    "x":750,"y":350,"wires":[["7270693500000060"]]
+  },
+  {
+    "id":"7270693500000060","type":"function","z":"7270693500000001","name":"Только ON / OFF","outputs":1,
+    "func":"const state = msg.payload;\nif (state !== 'ON' && state !== 'OFF') return null;\nreturn { payload: { state } };",
+    "x":950,"y":320,"wires":[["7270693500000061"]]
+  },
+  {
+    "id":"7270693500000061","type":"esphome-out","z":"7270693500000001","name":"Relay mode","device":"7270693500000010",
+    "entity":"3639226562","x":1140,"y":320,"wires":[]
+  }
+]
