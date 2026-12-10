@@ -50,7 +50,7 @@ globals:
   - id: time_synchronized
     type: bool
     restore_value: false
-    initial_value: 'false'
+    initial_value: "false"
 
 time:
   - platform: sntp
@@ -63,7 +63,7 @@ time:
       then:
         - globals.set:
             id: time_synchronized
-            value: 'true'
+            value: "true"
         - script.execute: update_relay
         - logger.log: "SNTP synchronized; Belgrade schedule enabled"
 
@@ -107,19 +107,6 @@ sensor:
       name: Temperature
     humidity:
       name: Humidity
-  - platform: adc
-    id: battery_voltage
-    name: Battery voltage
-    pin: GPIO3
-    attenuation: 12db
-    update_interval: 100ms
-    accuracy_decimals: 3
-    filters:
-      - multiply: 2.0
-      - sliding_window_moving_average:
-          window_size: 32
-          send_every: 32
-          send_first_at: 1
 
 binary_sensor:
   - platform: template
