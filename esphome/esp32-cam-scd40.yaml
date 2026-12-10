@@ -1,7 +1,7 @@
-# AI Thinker ESP32-CAM (4 MB flash, PSRAM), without a microSD card.
+# NMK99 (4 MB flash, AI Thinker camera pinout). Leave the microSD slot empty.
 esphome:
   name: esp32-cam-scd40
-  friendly_name: ESP32-CAM Air Monitor
+  friendly_name: NMK99 Air Monitor
 
 esp32:
   variant: esp32
@@ -10,7 +10,6 @@ esp32:
   framework:
     type: esp-idf
 
-psram:
 logger:
 
 wifi:
@@ -32,6 +31,7 @@ i2c:
     sda: GPIO26
     scl: GPIO27
     scan: false
+  # The NMK99 header's SDA/SCL (GPIO21/22) are occupied by the camera.
   - id: sensor_i2c
     sda: GPIO13
     scl: GPIO14
@@ -49,6 +49,10 @@ esp32_camera:
   href_pin: GPIO23
   pixel_clock_pin: GPIO22
   power_down_pin: GPIO32
+  # QVGA JPEG can use internal RAM without requiring PSRAM.
+  resolution: 320x240
+  pixel_format: JPEG
+  frame_buffer_location: DRAM
   max_framerate: 5 fps
   idle_framerate: 0 fps
 
