@@ -1,7 +1,9 @@
-# NMK99 (4 MB flash, AI Thinker camera pinout). Leave the microSD slot empty.
+# NMK99 SCD40/RGB profile. Keep the camera ribbon disconnected and microSD slot empty.
 esphome:
   name: esp32-cam-scd40
   friendly_name: NMK99 Air Monitor
+  includes:
+    - controller_policy.h
 
 esp32:
   variant: esp32
@@ -27,42 +29,52 @@ ota:
     encryption:  # Use the device's API key; no separate OTA password.
 
 i2c:
-  - id: camera_i2c
-    sda: GPIO26
-    scl: GPIO27
-    scan: false
-  # The NMK99 header's SDA/SCL (GPIO21/22) are occupied by the camera.
   - id: sensor_i2c
     sda: GPIO13
     scl: GPIO14
     frequency: 100kHz
     scan: true
 
-esp32_camera:
-  name: Camera
-  i2c_id: camera_i2c
-  external_clock:
-    pin: GPIO0
-    frequency: 20MHz
-  data_pins: [GPIO5, GPIO18, GPIO19, GPIO21, GPIO36, GPIO39, GPIO34, GPIO35]
-  vsync_pin: GPIO25
-  href_pin: GPIO23
-  pixel_clock_pin: GPIO22
-  power_down_pin: GPIO32
-  # QVGA JPEG can use internal RAM without requiring PSRAM.
-  resolution: 320x240
-  pixel_format: JPEG
-  frame_buffer_location: DRAM
-  max_framerate: 5 fps
-  idle_framerate: 0 fps
-
 sensor:
   - platform: scd4x
     i2c_id: sensor_i2c
     measurement_mode: low_power_periodic
     co2:
+      id: co2_ppm
       name: CO2
     temperature:
       name: Temperature
     humidity:
       name: Humidity
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: co2_led
+    internal: true
+    pin: GPIO32
+    num_leds: 1
+    chipset: WS2812
+    rgb_order: GRB
+    gamma_correct: 1.0
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+interval:
+  - interval: 10ms
+    then:
+      - lambda: |-
+          const uint32_t color = controller::indicator_color(
+              id(co2_ppm).state, esphome::millis_64(), controller::co2_indicator_scale);
+          static uint32_t previous = 0xFFFFFFFF;
+          if (color == previous) return;
+          previous = color;
+          auto call = id(co2_led).make_call();
+          call.set_state(color != 0);
+          call.set_brightness(0.25f);
+          call.set_rgb(((color >> 16) & 255) / 255.0f,
+                       ((color >> 8) & 255) / 255.0f,
+                       (color & 255) / 255.0f);
+          call.set_transition_length(0);
+          call.set_publish(false);
+          call.set_save(false);
+          call.perform();
