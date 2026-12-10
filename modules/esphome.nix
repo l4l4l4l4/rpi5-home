@@ -32,12 +32,8 @@ in
   sops.secrets.esphome_cam_api_key = {
     sopsFile = ../secrets/esphome-esp32-cam-scd40.yaml;
     key = "api_encryption_key";
-    inherit (config.sops.secrets.esphome_device_secrets)
-      owner
-      group
-      mode
-      restartUnits
-      ;
+    inherit (config.sops.secrets.esphome_device_secrets) owner group mode;
+    restartUnits = [ "esphome.service" ];
   };
 
   systemd.services.esphome = {
