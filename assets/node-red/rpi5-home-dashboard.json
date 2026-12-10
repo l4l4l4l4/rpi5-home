@@ -10,7 +10,7 @@
   {"id":"7270693500000005","type":"ui-group","name":"Реле","page":"7270693500000004","width":"12","order":1,"showTitle":true,"visible":true,"disabled":false},
   {"id":"7270693500000006","type":"ui-group","name":"Воздух","page":"7270693500000004","width":"12","order":2,"showTitle":true,"visible":true,"disabled":false},
   {
-    "id":"7270693500000010","type":"esphome-device","name":"Super Mini Relay","host":"supermini-relay.local","port":"6053",
+    "id":"7270693500000010","type":"esphome-device","name":"plant-relay","host":"plant-relay.local","port":"6053",
     "loglevel":"0","logdump":false,"ble":false,"reconnect":30,"ping":20,"suppressErrors":false
   },
   {
@@ -18,8 +18,8 @@
     "loglevel":"0","logdump":false,"ble":false,"reconnect":30,"ping":20,"suppressErrors":false
   },
   {
-    "id":"7270693500000020","type":"esphome-in","z":"7270693500000001","name":"Super Mini Relay: сущности","device":"7270693500000010",
-    "entity":"all-entities","topic":"Super Mini Relay","x":160,"y":80,"wires":[["7270693500000030","7270693500000031"]]
+    "id":"7270693500000020","type":"esphome-in","z":"7270693500000001","name":"plant-relay: сущности","device":"7270693500000010",
+    "entity":"all-entities","topic":"plant-relay","x":160,"y":80,"wires":[["7270693500000030","7270693500000031"]]
   },
   {
     "id":"7270693500000021","type":"esphome-in","z":"7270693500000001","name":"NMK99: сущности","device":"7270693500000011",

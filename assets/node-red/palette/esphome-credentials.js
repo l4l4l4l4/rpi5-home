@@ -5,7 +5,7 @@ const { join } = require("node:path");
 
 // Config-node IDs from rpi5-home-dashboard.json. Other devices use editor credentials.
 const credentials = new Map([
-  ["7270693500000010", "supermini-relay.key"],
+  ["7270693500000010", "plant-relay.key"],
   ["7270693500000011", "esp32-cam-scd40.key"]
 ]);
 

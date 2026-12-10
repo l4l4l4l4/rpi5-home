@@ -1,6 +1,6 @@
 esphome:
-  name: supermini-relay
-  friendly_name: Super Mini Relay
+  name: plant-relay
+  friendly_name: plant-relay
   includes:
     - controller_policy.h
   on_shutdown:
@@ -9,14 +9,14 @@ esphome:
       - switch.turn_off: relay_output
 
 esp32:
-  variant: esp32c6
+  variant: esp32s2  # LOLIN S2 Mini v1.0
   flash_size: 4MB
   flash_mode: dio
   framework:
     type: esp-idf
 
 logger:
-  hardware_uart: USB_SERIAL_JTAG
+  hardware_uart: USB_CDC
   level: INFO
 
 wifi:
@@ -77,6 +77,11 @@ switch:
         output: true
         pulldown: true
     restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: heartbeat_led
+    internal: true
+    pin: GPIO15
+    restore_mode: ALWAYS_OFF
 
 select:
   - platform: template
@@ -94,8 +99,8 @@ select:
         - script.execute: update_relay
 
 i2c:
-  sda: GPIO19
-  scl: GPIO20
+  sda: GPIO33
+  scl: GPIO35
   scan: true
 
 sensor:
@@ -116,18 +121,6 @@ binary_sensor:
     name: Time synchronized
     lambda: return id(time_synchronized);
 
-light:
-  - platform: esp32_rmt_led_strip
-    id: status_led
-    internal: true
-    pin: GPIO8
-    num_leds: 1
-    chipset: WS2812
-    rgb_order: GRB
-    gamma_correct: 1.0
-    default_transition_length: 0s
-    restore_mode: ALWAYS_OFF
-
 script:
   - id: update_relay
     then:
@@ -146,25 +139,9 @@ interval:
   - interval: 1s
     then:
       - script.execute: update_relay
+      - switch.toggle: heartbeat_led
       - lambda: |-
           const auto now = id(belgrade_time).now();
           ESP_LOGI("controller", "local=%04d-%02d-%02dT%02d:%02d:%02d synced=%d relay=%d co2=%.0f",
               now.year, now.month, now.day_of_month, now.hour, now.minute, now.second,
               id(time_synchronized), id(relay_output).state, id(co2_ppm).state);
-  - interval: 10ms
-    then:
-      - lambda: |-
-          const uint32_t color = controller::indicator_color(
-              id(co2_ppm).state, esphome::millis_64(), controller::co2_indicator_scale);
-          static uint32_t previous = 0xFFFFFFFF;
-          if (color == previous) return;
-          previous = color;
-          auto call = id(status_led).make_call();
-          call.set_state(color != 0);
-          call.set_brightness(1.0f);
-          call.set_rgb(((color >> 16) & 255) / 255.0f,
-                       ((color >> 8) & 255) / 255.0f, (color & 255) / 255.0f);
-          call.set_transition_length(0);
-          call.set_publish(false);
-          call.set_save(false);
-          call.perform();

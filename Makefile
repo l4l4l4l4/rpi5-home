@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DELETE_ON_ERROR:
-DEVICE ?= supermini-relay
+DEVICE ?= plant-relay
 PORT ?= $(DEVICE).local
 ESPHOME = nix run --no-update-lock-file .\#esphome --
 SOPS = nix run --no-update-lock-file .\#sops --

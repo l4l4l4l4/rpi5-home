@@ -43,7 +43,7 @@ in
     # Seed editable application state only once; never overwrite Dashboard edits.
     preStart =
       lib.concatMapStrings seed [
-        ../esphome/supermini-relay.yaml
+        ../esphome/plant-relay.yaml
         ../esphome/controller_policy.h
         ../esphome/esp32-cam-scd40.yaml
       ]

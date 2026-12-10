@@ -30,7 +30,7 @@ in
 
   # Extract only the relay API key; the ESPHome YAML also contains Wi-Fi and OTA secrets.
   systemd.services.node-red-relay-key = {
-    description = "Prepare the Super Mini Relay API key for Node-RED";
+    description = "Prepare the plant-relay API key for Node-RED";
     partOf = [ "node-red.service" ];
     serviceConfig = {
       Type = "oneshot";
@@ -70,7 +70,7 @@ in
       LoadCredential = [
         "admin.json:${config.sops.secrets.node_red_admin.path}"
         "esp32-cam-scd40.key:${config.sops.secrets.esphome_cam_api_key.path}"
-        "supermini-relay.key:/run/${relayKeyDirectory}/api.key"
+        "plant-relay.key:/run/${relayKeyDirectory}/api.key"
       ];
       StateDirectoryMode = "0750";
       UMask = "0077";
