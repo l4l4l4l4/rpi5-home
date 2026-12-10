@@ -1,0 +1,64 @@
+# AI Thinker ESP32-CAM (4 MB flash, PSRAM), without a microSD card.
+esphome:
+  name: esp32-cam-scd40
+  friendly_name: ESP32-CAM Air Monitor
+
+esp32:
+  variant: esp32
+  flash_size: 4MB
+  flash_mode: dio
+  framework:
+    type: esp-idf
+
+psram:
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+
+api:
+  encryption:
+    key: !include .credentials/esp32-cam-scd40.key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:  # Use the device's API key; no separate OTA password.
+
+i2c:
+  - id: camera_i2c
+    sda: GPIO26
+    scl: GPIO27
+    scan: false
+  - id: sensor_i2c
+    sda: GPIO13
+    scl: GPIO14
+    frequency: 100kHz
+    scan: true
+
+esp32_camera:
+  name: Camera
+  i2c_id: camera_i2c
+  external_clock:
+    pin: GPIO0
+    frequency: 20MHz
+  data_pins: [GPIO5, GPIO18, GPIO19, GPIO21, GPIO36, GPIO39, GPIO34, GPIO35]
+  vsync_pin: GPIO25
+  href_pin: GPIO23
+  pixel_clock_pin: GPIO22
+  power_down_pin: GPIO32
+  max_framerate: 5 fps
+  idle_framerate: 0 fps
+
+sensor:
+  - platform: scd4x
+    i2c_id: sensor_i2c
+    measurement_mode: low_power_periodic
+    co2:
+      name: CO2
+    temperature:
+      name: Temperature
+    humidity:
+      name: Humidity

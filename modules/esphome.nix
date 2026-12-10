@@ -1,4 +1,13 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
+let
+  stateDir = "/var/lib/esphome";
+  coreutils = "${pkgs.coreutils}/bin";
+  seed = source: ''
+    if [ ! -e ${stateDir}/${baseNameOf source} ]; then
+      ${coreutils}/install -m 0600 ${source} ${stateDir}/${baseNameOf source}
+    fi
+  '';
+in
 {
   services.esphome = {
     enable = true;
@@ -20,20 +29,32 @@
     mode = "0400";
     restartUnits = [ "esphome.service" ];
   };
+  sops.secrets.esphome_cam_api_key = {
+    sopsFile = ../secrets/esphome-esp32-cam-scd40.yaml;
+    key = "api_encryption_key";
+    inherit (config.sops.secrets.esphome_device_secrets)
+      owner
+      group
+      mode
+      restartUnits
+      ;
+  };
 
   systemd.services.esphome = {
     after = [ "netbird.service" ];
     wants = [ "netbird.service" ];
     serviceConfig.RestartSec = 5;
     # Seed editable application state only once; never overwrite Dashboard edits.
-    preStart = ''
-      if [ ! -e /var/lib/esphome/supermini-relay.yaml ]; then
-        ${pkgs.coreutils}/bin/install -m 0600 ${../esphome/supermini-relay.yaml} /var/lib/esphome/supermini-relay.yaml
-      fi
-      if [ ! -e /var/lib/esphome/controller_policy.h ]; then
-        ${pkgs.coreutils}/bin/install -m 0600 ${../esphome/controller_policy.h} /var/lib/esphome/controller_policy.h
-      fi
-      ${pkgs.coreutils}/bin/ln -sfn ${config.sops.secrets.esphome_device_secrets.path} /var/lib/esphome/secrets.yaml
-    '';
+    preStart =
+      lib.concatMapStrings seed [
+        ../esphome/supermini-relay.yaml
+        ../esphome/controller_policy.h
+        ../esphome/esp32-cam-scd40.yaml
+      ]
+      + ''
+        ${coreutils}/ln -sfn ${config.sops.secrets.esphome_device_secrets.path} ${stateDir}/secrets.yaml
+        ${coreutils}/install -d -m 0700 ${stateDir}/.credentials
+        ${coreutils}/ln -sfn ${config.sops.secrets.esphome_cam_api_key.path} ${stateDir}/.credentials/esp32-cam-scd40.key
+      '';
   };
 }
