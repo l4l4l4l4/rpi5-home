@@ -101,6 +101,7 @@ i2c:
 sensor:
   - platform: scd4x
     co2:
+      id: co2_ppm
       name: CO2
     temperature:
       name: Temperature
@@ -160,15 +161,14 @@ interval:
       - script.execute: update_relay
       - lambda: |-
           const auto now = id(belgrade_time).now();
-          ESP_LOGI("controller", "local=%04d-%02d-%02dT%02d:%02d:%02d synced=%d relay=%d bat=%.3f",
+          ESP_LOGI("controller", "local=%04d-%02d-%02dT%02d:%02d:%02d synced=%d relay=%d co2=%.0f",
               now.year, now.month, now.day_of_month, now.hour, now.minute, now.second,
-              id(time_synchronized), id(relay_output).state, id(battery_voltage).state);
+              id(time_synchronized), id(relay_output).state, id(co2_ppm).state);
   - interval: 10ms
     then:
       - lambda: |-
-          const float volts = id(battery_voltage).state;
-          const int mv = std::isfinite(volts) ? static_cast<int>(std::lround(volts * 1000.0f)) : 0;
-          const uint32_t color = controller::indicator_color(mv, esphome::millis_64());
+          const uint32_t color = controller::indicator_color(
+              id(co2_ppm).state, esphome::millis_64(), controller::co2_indicator_scale);
           static uint32_t previous = 0xFFFFFFFF;
           if (color == previous) return;
           previous = color;
