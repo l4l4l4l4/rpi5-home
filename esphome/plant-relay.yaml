@@ -76,9 +76,9 @@ time:
         then:
           - if:
               condition:
-                lambda: return id(time_synchronized);
+                lambda: return id(time_synchronized) && id(relay_mode).current_option() == "Auto";
               then:
-                - script.execute: blink_penes
+                - script.execute: relay_morse
 
 switch:
   - platform: gpio
@@ -140,16 +140,21 @@ script:
       - lambda: |-
           const auto now = id(belgrade_time).now();
           const auto mode = id(relay_mode).current_option();
+          const bool synced = id(time_synchronized);
+          const bool valid = now.is_valid();
+          if (id(relay_morse).is_running()) {
+            if (mode == "Auto" && synced && valid) return;
+            id(relay_morse).stop();
+          }
           const bool requested = mode == "Auto"
-              ? controller::relay_scheduled(
-                    id(time_synchronized), now.is_valid(), now.hour * 60 + now.minute)
-              : mode == "ON" && id(time_synchronized) && now.is_valid();
+              ? controller::relay_scheduled(synced, valid, now.hour * 60 + now.minute)
+              : mode == "ON" && synced && valid;
           if (requested != id(relay_output).state) {
             id(relay_output).control(requested);
           }
-  - id: blink_penes
+  - id: relay_morse
     then:
-      - switch.turn_off: heartbeat_led
+      - switch.turn_off: relay_output
       - delay: 700ms
       - repeat:
           count: !lambda return sizeof("${penes_morse}") - 1;
@@ -158,10 +163,10 @@ script:
                 condition:
                   lambda: return "${penes_morse}"[iteration] != ' ';
                 then:
-                  - switch.turn_on: heartbeat_led
+                  - switch.turn_on: relay_output
                   - delay: !lambda |-
                       return "${penes_morse}"[iteration] == '-' ? 300 : 100;
-                  - switch.turn_off: heartbeat_led
+                  - switch.turn_off: relay_output
                   - delay: 100ms
                 else:
                   # Add two units to the existing one-unit gap between symbols.
@@ -172,12 +177,7 @@ interval:
   - interval: 1s
     then:
       - script.execute: update_relay
-      - if:
-          condition:
-            not:
-              script.is_running: blink_penes
-          then:
-            - switch.toggle: heartbeat_led
+      - switch.toggle: heartbeat_led
       - lambda: |-
           const auto now = id(belgrade_time).now();
           ESP_LOGI("controller", "local=%04d-%02d-%02dT%02d:%02d:%02d synced=%d relay=%d co2=%.0f",
