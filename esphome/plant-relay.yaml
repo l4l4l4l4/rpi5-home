@@ -37,6 +37,12 @@ ota:
   - platform: esphome
     password: !secret ota_password
 
+mqtt:
+  broker: rpi5-home.local
+  discovery: true
+  discovery_prefix: homeassistant
+  reboot_timeout: 0s
+
 web_server:
   port: 80
   version: 2

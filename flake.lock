@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "domovoy": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797116234,
+        "narHash": "sha256-1CNI0H5MITf4W0qT5dHCkwDJvmtXteXhwQC2H//vhps=",
+        "ref": "refs/heads/master",
+        "rev": "46dc5ea3b336a5772c8e5241f31044787116dec7",
+        "revCount": 3,
+        "type": "git",
+        "url": "file:///home/boobay/projects/my/domovoy"
+      },
+      "original": {
+        "type": "git",
+        "url": "file:///home/boobay/projects/my/domovoy"
+      }
+    },
     "nixos-hardware": {
       "inputs": {
         "nixpkgs": [
@@ -38,6 +54,7 @@
     },
     "root": {
       "inputs": {
+        "domovoy": "domovoy",
         "nixos-hardware": "nixos-hardware",
         "nixpkgs": "nixpkgs",
         "sops-nix": "sops-nix"

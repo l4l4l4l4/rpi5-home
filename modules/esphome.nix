@@ -29,12 +29,6 @@ in
     mode = "0400";
     restartUnits = [ "esphome.service" ];
   };
-  sops.secrets.esphome_cam_api_key = {
-    sopsFile = ../secrets/esphome-esp32-cam-scd40.yaml;
-    key = "api_encryption_key";
-    inherit (config.sops.secrets.esphome_device_secrets) owner group mode;
-    restartUnits = [ "esphome.service" ];
-  };
 
   systemd.services.esphome = {
     after = [ "netbird.service" ];
@@ -45,12 +39,10 @@ in
       lib.concatMapStrings seed [
         ../esphome/plant-relay.yaml
         ../esphome/controller_policy.h
-        ../esphome/esp32-cam-scd40.yaml
+        ../esphome/co2led.yaml
       ]
       + ''
         ${coreutils}/ln -sfn ${config.sops.secrets.esphome_device_secrets.path} ${stateDir}/secrets.yaml
-        ${coreutils}/install -d -m 0700 ${stateDir}/.credentials
-        ${coreutils}/ln -sfn ${config.sops.secrets.esphome_cam_api_key.path} ${stateDir}/.credentials/esp32-cam-scd40.key
       '';
   };
 }

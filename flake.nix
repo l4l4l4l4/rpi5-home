@@ -11,6 +11,10 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    domovoy = {
+      url = "git+file:///home/boobay/projects/my/domovoy";
+      flake = false;
+    };
   };
 
   outputs =
@@ -19,6 +23,7 @@
       nixpkgs,
       nixos-hardware,
       sops-nix,
+      domovoy,
     }:
     let
       hostSystem = "aarch64-linux";
@@ -49,11 +54,11 @@
     {
       nixosConfigurations.rpi5-home = nixpkgs.lib.nixosSystem {
         system = hostSystem;
-        specialArgs = { inherit self nixos-hardware; };
+        specialArgs = { inherit self nixos-hardware domovoy; };
         modules = [
           ./hosts/rpi5-home/default.nix
           sops-nix.nixosModules.sops
-          ./modules/node-red.nix
+          ./modules/domovoy.nix
         ];
       };
 
