@@ -29,6 +29,19 @@ ota:
   - platform: esphome
     encryption:  # Reuse the API encryption key; no separate OTA password.
 
+web_server:
+  port: 80
+  version: 2
+  local: true
+  enable_private_network_access: false
+  include_internal: false
+  log: false
+  ota: false
+  auth:
+    type: digest
+    username: !secret web_username
+    password: !secret web_password
+
 mqtt:
   broker: rpi5-home.local
   discovery: true
