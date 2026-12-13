@@ -56,14 +56,13 @@
               title = "Реле и свет";
               widgets = [
                 {
-                  type = "value";
-                  title = "Выход реле";
-                  entity = "relay_commanded";
-                }
-                {
                   type = "text";
-                  title = "Режим реле";
+                  title = "Реле";
                   entity = "relay_mode";
+                  props = {
+                    status_entity = "relay_commanded";
+                    status_label = "Выход";
+                  };
                 }
                 {
                   type = "color";
@@ -79,11 +78,19 @@
                   type = "value";
                   title = "CO₂ (co2led)";
                   entity = "co2led_co2";
+                  props = {
+                    gradient_min = 500;
+                    gradient_max = 1800;
+                  };
                 }
                 {
                   type = "value";
                   title = "CO₂ (plant-relay)";
                   entity = "relay_co2";
+                  props = {
+                    gradient_min = 500;
+                    gradient_max = 1800;
+                  };
                 }
                 {
                   type = "chart";
