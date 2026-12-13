@@ -1,0 +1,610 @@
+# Heltec WiFi LoRa 32 V3 (Meshology case) — minimalist stationary Meshtastic node for domovoy.
+# Region: EU_868 / MEDIUM_FAST / Slot 1 (869.525 MHz) / Channels: Srbija, MediumFast (MeshSerbia).
+# IMPORTANT: Always attach an 868 MHz LoRa antenna before powering on the board.
+substitutions:
+  node_long_name: "Domovoy BG"
+  node_short_name: "DMVY"
+  # Heltec V3.2 enables the VBAT voltage divider with GPIO37 HIGH (false).
+  # Set to "true" on older V3.0 / V3.1 revisions where GPIO37 is active LOW.
+  adc_ctrl_inverted: "false"
+  # 390k / 100k resistor divider ratio; fine-tune against a multimeter if needed.
+  vbat_multiplier: "4.9"
+
+esphome:
+  name: heltec-mesh
+  friendly_name: Heltec Mesh
+  includes:
+    - heltec_mesh_policy.h
+  on_boot:
+    - priority: 800
+      then:
+        # Power on Vext (GPIO36 LOW) before I2C / SSD1306 initialization at priority 600.
+        - output.turn_on: vext_power
+        - delay: 50ms
+    - priority: 200
+      then:
+        - lambda: |-
+            id(last_wake_ms) = millis();
+            id(oled_display).set_contrast(0.35f);
+            id(oled_display).turn_on();
+            id(oled_is_on) = true;
+            id(oled_active).publish_state(true);
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: UART0
+  level: INFO
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+  reboot_timeout: 0s
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:  # Reuse api_encryption_key; no separate OTA password.
+
+web_server:
+  port: 80
+  version: 2
+  local: true
+  enable_private_network_access: false
+  include_internal: false
+  log: false
+  ota: false
+  auth:
+    type: digest
+    username: !secret web_username
+    password: !secret web_password
+
+mqtt:
+  broker: rpi5-home.local
+  discovery: true
+  discovery_prefix: homeassistant
+  reboot_timeout: 0s
+
+time:
+  - platform: sntp
+    id: belgrade_time
+    timezone: Europe/Belgrade
+    servers:
+      - pool.ntp.org
+    update_interval: 1h
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/USA-RedDragon/esphome-component-meshtastic
+      ref: 60e96ccf346fe46a59a3871427886a1c6d76bcfc
+    components: [meshtastic]
+
+spi:
+  clk_pin: GPIO9
+  mosi_pin: GPIO10
+  miso_pin: GPIO11
+
+sx126x:
+  id: lora_radio
+  cs_pin: GPIO8
+  rst_pin: GPIO12
+  busy_pin: GPIO13
+  dio1_pin: GPIO14
+  hw_version: sx1262
+  modulation: LORA
+  frequency: 869525000      # EU_868 Slot 1 (869.525 MHz)
+  bandwidth: 250_0kHz       # MEDIUM_FAST (MeshSerbia standard)
+  spreading_factor: 9
+  coding_rate: CR_4_5
+  preamble_size: 16
+  crc_enable: true
+  sync_value: [0x24, 0xb4]  # Meshtastic sync word 0x2B
+  tcxo_voltage: 1_8V
+  tcxo_delay: 5ms
+  rf_switch: true
+  pa_power: 22
+  pa_ramp: 200us
+  rx_start: true
+
+meshtastic:
+  - id: mesh_node
+    radio: lora_radio
+    long_name: "${node_long_name}"
+    short_name: "${node_short_name}"
+    hw_model: HELTEC_V3
+    role: CLIENT
+    hop_limit: 3
+    node_info_interval: 3h
+    neighbor_info_interval: 4h
+    node_db_size: 100
+    persist_node_db: true
+    request_unknown_node_info: true
+    mqtt:
+      root_topic: msh
+      region: EU_868
+      encryption_enabled: true
+      json: true
+    channels:
+      - name: Srbija
+        psk: default
+        uplink: true
+        downlink: true
+      - name: MediumFast
+        psk: default
+        uplink: true
+        downlink: true
+    on_packet:
+      - lambda: |-
+          heltec_mesh::airtime().record_rx(millis(), payload.size() + 16u);
+          id(last_rssi_val) = rssi;
+          id(last_snr_val) = snr;
+          id(last_rssi_sensor).publish_state(rssi);
+          id(last_snr_sensor).publish_state(snr);
+          if (heltec_mesh::is_external_power(heltec_mesh::power().current)) {
+            id(led_blink).execute();
+          }
+    on_text:
+      - lambda: |-
+          char sender_buf[12];
+          snprintf(sender_buf, sizeof(sender_buf), "!%08x", (unsigned) from);
+          id(last_msg_from_str) = sender_buf;
+          id(last_msg_channel_str) = channel;
+          id(last_msg_text_str) = text;
+          id(has_msg) = true;
+          id(last_msg_ms) = millis();
+          id(last_wake_ms) = millis();
+          std::string formatted = "[" + channel + "] " + std::string(sender_buf) + ": " + text;
+          id(last_message_from_sensor).publish_state(sender_buf);
+          id(last_message_sensor).publish_state(formatted);
+          ESP_LOGI("mesh", "RX text from %s on %s: %s", sender_buf, channel.c_str(), text.c_str());
+
+globals:
+  - id: last_wake_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: last_msg_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: has_msg
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: manual_page_until_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: manual_page
+    type: uint8_t
+    restore_value: false
+    initial_value: "0"
+  - id: oled_is_on
+    type: bool
+    restore_value: false
+    initial_value: "true"
+  - id: oled_contrast
+    type: float
+    restore_value: false
+    initial_value: "0.35f"
+  - id: oled_shift_x
+    type: int8_t
+    restore_value: false
+    initial_value: "0"
+  - id: oled_shift_y
+    type: int8_t
+    restore_value: false
+    initial_value: "0"
+  - id: oled_page
+    type: uint8_t
+    restore_value: false
+    initial_value: "0"
+  - id: last_rssi_val
+    type: float
+    restore_value: false
+    initial_value: "NAN"
+  - id: last_snr_val
+    type: float
+    restore_value: false
+    initial_value: "NAN"
+  - id: last_msg_from_str
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: last_msg_channel_str
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: last_msg_text_str
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+
+output:
+  - platform: gpio
+    id: vext_power
+    pin:
+      number: GPIO36
+      inverted: true
+  - platform: gpio
+    id: adc_ctrl
+    pin:
+      number: GPIO37
+      inverted: ${adc_ctrl_inverted}
+  - platform: gpio
+    id: board_led
+    pin: GPIO35
+
+i2c:
+  id: oled_i2c
+  sda: GPIO17
+  scl: GPIO18
+  frequency: 400kHz
+  scan: false
+
+font:
+  - file: "gfonts://Roboto Mono"
+    id: font_small
+    size: 9
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяČĆŽŠĐčćžšđЈЉЊЋЂЏјљњћђџ'
+  - file: "gfonts://Roboto Mono"
+    id: font_body
+    size: 11
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяČĆŽŠĐčćžšđЈЉЊЋЂЏјљњћђџ'
+
+display:
+  - platform: ssd1306_i2c
+    id: oled_display
+    i2c_id: oled_i2c
+    model: "SSD1306 128x64"
+    address: 0x3C
+    reset_pin: GPIO21
+    update_interval: 1s
+    lambda: |-
+      if (!id(oled_is_on)) return;
+      const int ox = id(oled_shift_x);
+      const int oy = id(oled_shift_y);
+      const auto now = id(belgrade_time).now();
+      const auto pwr = heltec_mesh::power().current;
+      const float bpct = id(battery_percent_sensor).state;
+
+      char hdr_right[16];
+      if (pwr == heltec_mesh::PowerSource::Battery && std::isfinite(bpct)) {
+        snprintf(hdr_right, sizeof(hdr_right), "BAT%3.0f%%", bpct);
+      } else if (now.is_valid()) {
+        snprintf(hdr_right, sizeof(hdr_right), "USB %02d:%02d", now.hour, now.minute);
+      } else {
+        snprintf(hdr_right, sizeof(hdr_right), "USB");
+      }
+
+      it.printf(2 + ox, 1 + oy, id(font_small), "${node_short_name} BG");
+      it.printf(126 + ox, 1 + oy, id(font_small), TextAlign::TOP_RIGHT, "%s", hdr_right);
+      it.line(2 + ox, 12 + oy, 125 + ox, 12 + oy);
+
+      const uint8_t page = id(oled_page);
+      if (page == 0) {
+        const float online = id(mesh_nodes_online).state;
+        const float nbrs = id(mesh_neighbors).state;
+        const float age = id(mesh_last_rx_age).state;
+        it.printf(2 + ox, 16 + oy, id(font_body), "Nodes: %.0f (nbr %.0f)",
+                  std::isfinite(online) ? online : 0.0f,
+                  std::isfinite(nbrs) ? nbrs : 0.0f);
+        if (std::isfinite(id(last_rssi_val))) {
+          it.printf(2 + ox, 31 + oy, id(font_body), "RF: %.0fdBm %.1fdB",
+                    id(last_rssi_val), id(last_snr_val));
+        } else {
+          it.print(2 + ox, 31 + oy, id(font_body), "RF: listening...");
+        }
+        if (std::isfinite(age)) {
+          it.printf(2 + ox, 47 + oy, id(font_small), "Last RX: %.0fs ago", age);
+        } else {
+          it.print(2 + ox, 47 + oy, id(font_small), "Last RX: none yet");
+        }
+      } else if (page == 1) {
+        if (id(has_msg)) {
+          it.printf(2 + ox, 15 + oy, id(font_small), "[%s] %s",
+                    id(last_msg_channel_str).c_str(), id(last_msg_from_str).c_str());
+          const std::string &m = id(last_msg_text_str);
+          const size_t n = m.size();
+          it.printf(2 + ox, 27 + oy, id(font_body), "%s", m.substr(0, std::min<size_t>(18, n)).c_str());
+          if (n > 18) {
+            it.printf(2 + ox, 40 + oy, id(font_body), "%s", m.substr(18, std::min<size_t>(18, n - 18)).c_str());
+          }
+          if (n > 36) {
+            it.printf(2 + ox, 52 + oy, id(font_small), "%s", m.substr(36, std::min<size_t>(22, n - 36)).c_str());
+          }
+        } else {
+          it.print(2 + ox, 26 + oy, id(font_body), "No messages yet");
+          it.print(2 + ox, 42 + oy, id(font_small), "Srbija / MediumFast");
+        }
+      } else if (page == 2) {
+        const float rx = id(mesh_rx_packets).state;
+        const float tx = id(mesh_tx_packets).state;
+        const float rel = id(mesh_relayed_packets).state;
+        const float cu = id(channel_util_sensor).state;
+        const float au = id(air_util_tx_sensor).state;
+        it.printf(2 + ox, 16 + oy, id(font_body), "RX:%.0f TX:%.0f",
+                  std::isfinite(rx) ? rx : 0.0f, std::isfinite(tx) ? tx : 0.0f);
+        it.printf(2 + ox, 31 + oy, id(font_body), "Relay: %.0f",
+                  std::isfinite(rel) ? rel : 0.0f);
+        it.printf(2 + ox, 47 + oy, id(font_small), "ChUtil %.1f%% Tx %.1f%%",
+                  std::isfinite(cu) ? cu : 0.0f, std::isfinite(au) ? au : 0.0f);
+      } else {
+        const float v = id(battery_voltage_sensor).state;
+        const float wrssi = id(wifi_rssi_sensor).state;
+        it.printf(2 + ox, 16 + oy, id(font_body), "%s %.2fV",
+                  heltec_mesh::power_source_label(pwr),
+                  std::isfinite(v) ? v : 0.0f);
+        it.printf(2 + ox, 31 + oy, id(font_body), "WiFi: %.0f dBm",
+                  std::isfinite(wrssi) ? wrssi : 0.0f);
+        it.printf(2 + ox, 47 + oy, id(font_small), "ID: %s",
+                  id(mesh_node_id).state.c_str());
+      }
+
+binary_sensor:
+  - platform: gpio
+    id: prg_button
+    internal: true
+    pin:
+      number: GPIO0
+      ignore_strapping_warning: true
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 25ms
+    on_click:
+      - min_length: 40ms
+        max_length: 1200ms
+        then:
+          - lambda: |-
+              const uint32_t now = millis();
+              const bool was_on = id(oled_is_on);
+              id(last_wake_ms) = now;
+              if (was_on) {
+                id(manual_page) = (id(oled_page) + 1) % heltec_mesh::kDisplayPages;
+                id(manual_page_until_ms) = now + 60000u;
+              }
+          - script.execute: update_display_power
+      - min_length: 1500ms
+        max_length: 5000ms
+        then:
+          - meshtastic.send_node_info:
+          - logger.log: "PRG long-press: NodeInfo broadcast sent"
+  - platform: template
+    id: usb_power_sensor
+    name: "USB Power"
+    device_class: power
+  - platform: template
+    id: oled_active
+    name: "OLED Active"
+
+sensor:
+  - platform: meshtastic
+    meshtastic_id: mesh_node
+    nodes_online:
+      id: mesh_nodes_online
+      name: "Mesh Nodes Online"
+    nodes_known:
+      id: mesh_nodes_known
+      name: "Mesh Nodes Known"
+    neighbors:
+      id: mesh_neighbors
+      name: "Mesh Neighbors"
+    last_rx_age:
+      id: mesh_last_rx_age
+      name: "Last Mesh RX Age"
+    rx_packets:
+      id: mesh_rx_packets
+      name: "Mesh RX Packets"
+    tx_packets:
+      id: mesh_tx_packets
+      name: "Mesh TX Packets"
+    relayed_packets:
+      id: mesh_relayed_packets
+      name: "Mesh Relayed Packets"
+  - platform: adc
+    id: vbat_adc_raw
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: never
+    internal: true
+  - platform: template
+    id: battery_voltage_sensor
+    name: "Battery Voltage"
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 2
+  - platform: template
+    id: battery_percent_sensor
+    name: "Battery Level"
+    unit_of_measurement: "%"
+    device_class: battery
+    accuracy_decimals: 0
+  - platform: template
+    id: last_rssi_sensor
+    name: "Last RX RSSI"
+    unit_of_measurement: "dBm"
+    device_class: signal_strength
+    accuracy_decimals: 0
+  - platform: template
+    id: last_snr_sensor
+    name: "Last RX SNR"
+    unit_of_measurement: "dB"
+    accuracy_decimals: 1
+  - platform: template
+    id: channel_util_sensor
+    name: "Channel Utilization"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+  - platform: template
+    id: air_util_tx_sensor
+    name: "Air Util TX"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+  - platform: uptime
+    id: node_uptime_sensor
+    name: "Uptime"
+    update_interval: 60s
+  - platform: wifi_signal
+    id: wifi_rssi_sensor
+    name: "WiFi Signal"
+    update_interval: 60s
+
+text_sensor:
+  - platform: meshtastic
+    meshtastic_id: mesh_node
+    node_id:
+      id: mesh_node_id
+      name: "Mesh Node ID"
+  - platform: template
+    id: power_source_sensor
+    name: "Power Source"
+  - platform: template
+    id: last_message_sensor
+    name: "Last Message"
+  - platform: template
+    id: last_message_from_sensor
+    name: "Last Message From"
+
+select:
+  - platform: template
+    id: tx_channel_select
+    name: "TX Channel"
+    optimistic: true
+    restore_value: true
+    initial_option: Srbija
+    options:
+      - Srbija
+      - MediumFast
+  - platform: template
+    id: oled_mode_select
+    name: "OLED Mode"
+    optimistic: true
+    restore_value: true
+    initial_option: Auto
+    options:
+      - Auto
+      - Always On
+      - Always Off
+    on_value:
+      then:
+        - script.execute: update_display_power
+
+text:
+  - platform: template
+    id: send_message_input
+    name: "Send Message"
+    mode: text
+    max_length: 200
+    optimistic: true
+    on_value:
+      then:
+        - lambda: |-
+            if (x.empty()) return;
+            const std::string ch = id(tx_channel_select).current_option();
+            id(mesh_node).send_text(x, 0xFFFFFFFFu, ch, false);
+            heltec_mesh::airtime().record_tx(millis(), x.size() + 24u);
+            ESP_LOGI("mesh", "TX text on %s: %s", ch.c_str(), x.c_str());
+
+button:
+  - platform: template
+    name: "Broadcast NodeInfo"
+    on_press:
+      - meshtastic.send_node_info:
+
+script:
+  - id: led_blink
+    mode: restart
+    then:
+      - output.turn_on: board_led
+      - delay: 40ms
+      - output.turn_off: board_led
+
+  - id: sample_power
+    then:
+      - output.turn_on: adc_ctrl
+      - delay: 10ms
+      - component.update: vbat_adc_raw
+      - output.turn_off: adc_ctrl
+      - lambda: |-
+          const float raw_v = id(vbat_adc_raw).state * ${vbat_multiplier}f;
+          const auto src = heltec_mesh::power().update(raw_v);
+          const float v = heltec_mesh::power().last_filtered_v;
+          const float pct = heltec_mesh::battery_percent(v);
+          id(battery_voltage_sensor).publish_state(v);
+          id(battery_percent_sensor).publish_state(pct);
+          id(usb_power_sensor).publish_state(heltec_mesh::is_external_power(src));
+          id(power_source_sensor).publish_state(heltec_mesh::power_source_label(src));
+          const uint32_t now = millis();
+          id(channel_util_sensor).publish_state(heltec_mesh::airtime().channel_utilization_pct(now));
+          id(air_util_tx_sensor).publish_state(heltec_mesh::airtime().air_util_tx_pct(now));
+
+  - id: update_display_power
+    then:
+      - lambda: |-
+          const auto mode_str = id(oled_mode_select).current_option();
+          heltec_mesh::OledMode mode = heltec_mesh::OledMode::Auto;
+          if (mode_str == "Always On") mode = heltec_mesh::OledMode::AlwaysOn;
+          else if (mode_str == "Always Off") mode = heltec_mesh::OledMode::AlwaysOff;
+
+          const auto now_t = id(belgrade_time).now();
+          const auto dec = heltec_mesh::evaluate_display(
+              mode, heltec_mesh::power().current, millis(), id(last_wake_ms), id(last_msg_ms),
+              id(has_msg), id(manual_page_until_ms), id(manual_page),
+              now_t.is_valid() ? now_t.hour : 12, now_t.is_valid());
+
+          id(oled_shift_x) = dec.shift_x;
+          id(oled_shift_y) = dec.shift_y;
+          id(oled_page) = dec.page;
+
+          if (std::fabs(dec.contrast - id(oled_contrast)) > 0.01f) {
+            id(oled_contrast) = dec.contrast;
+            id(oled_display).set_contrast(dec.contrast);
+          }
+          if (dec.screen_on != id(oled_is_on)) {
+            id(oled_is_on) = dec.screen_on;
+            if (dec.screen_on) {
+              id(oled_display).turn_on();
+            } else {
+              id(oled_display).turn_off();
+            }
+            id(oled_active).publish_state(dec.screen_on);
+          }
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: update_display_power
+  - interval: 10s
+    then:
+      - script.execute: sample_power
+  - interval: 15min
+    then:
+      - meshtastic.send_telemetry:
+          channel: Srbija
+          battery_level: !lambda |-
+            if (heltec_mesh::is_external_power(heltec_mesh::power().current)) return 101u;
+            const float p = id(battery_percent_sensor).state;
+            return std::isfinite(p) ? (uint32_t) std::clamp(p, 0.0f, 100.0f) : 0u;
+          voltage: !lambda |-
+            return std::isfinite(id(battery_voltage_sensor).state)
+                ? id(battery_voltage_sensor).state : 0.0f;
+          channel_utilization: !lambda |-
+            return heltec_mesh::airtime().channel_utilization_pct(millis());
+          air_util_tx: !lambda |-
+            return heltec_mesh::airtime().air_util_tx_pct(millis());
+          uptime_seconds: !lambda |-
+            return (uint32_t) (millis() / 1000u);

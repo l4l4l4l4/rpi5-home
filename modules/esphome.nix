@@ -40,6 +40,8 @@ in
         ../esphome/plant-relay.yaml
         ../esphome/controller_policy.h
         ../esphome/co2led.yaml
+        ../esphome/heltec-mesh.yaml
+        ../esphome/heltec_mesh_policy.h
       ]
       + ''
         ${coreutils}/ln -sfn ${config.sops.secrets.esphome_device_secrets.path} ${stateDir}/secrets.yaml

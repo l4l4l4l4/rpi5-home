@@ -50,6 +50,14 @@
             { services.routerWatchdog.enable = true; }
           ];
         }).config.system.build.routerWatchdog;
+      meshtasticBridgeRuntime =
+        (nixpkgs.lib.nixosSystem {
+          system = checkSystem;
+          modules = [
+            ./modules/meshtastic-bridge.nix
+            { services.meshtasticBridge.enable = true; }
+          ];
+        }).config.system.build.meshtasticBridge;
     in
     {
       nixosConfigurations.rpi5-home = nixpkgs.lib.nixosSystem {
@@ -66,6 +74,7 @@
         esphome = import ./esphome/package.nix { pkgs = checkPkgs; };
         sops = checkPkgs.sops;
         router-watchdog = watchdogRuntime;
+        meshtastic-bridge = meshtasticBridgeRuntime;
       };
 
       checks.${checkSystem} = {
@@ -83,6 +92,13 @@
           ''
             cd ${self}
             python3 -B -m unittest discover -s tests -p 'test_router_watchdog.py' -v
+            touch "$out"
+          '';
+        meshtastic-bridge = checkPkgs.runCommand "meshtastic-bridge-tests"
+          { nativeBuildInputs = [ checkPkgs.python3 ]; }
+          ''
+            cd ${self}
+            python3 -B -m unittest discover -s tests -p 'test_meshtastic_bridge.py' -v
             touch "$out"
           '';
         esphome-policy = checkPkgs.runCommand "esphome-controller-policy"

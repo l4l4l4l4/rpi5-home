@@ -45,6 +45,25 @@
         co2led_temp = "homeassistant/sensor/co2led/temperature/config";
         co2led_hum = "homeassistant/sensor/co2led/humidity/config";
         co2led_strip = "homeassistant/light/co2led/co2_led_strip/config";
+        mesh_usb_power = "homeassistant/binary_sensor/heltec-mesh/usb_power/config";
+        mesh_oled_active = "homeassistant/binary_sensor/heltec-mesh/oled_active/config";
+        mesh_power_source = "homeassistant/sensor/heltec-mesh/power_source/config";
+        mesh_battery_v = "homeassistant/sensor/heltec-mesh/battery_voltage/config";
+        mesh_battery_pct = "homeassistant/sensor/heltec-mesh/battery_level/config";
+        mesh_nodes_online = "homeassistant/sensor/heltec-mesh/mesh_nodes_online/config";
+        mesh_nodes_known = "homeassistant/sensor/heltec-mesh/mesh_nodes_known/config";
+        mesh_neighbors = "homeassistant/sensor/heltec-mesh/mesh_neighbors/config";
+        mesh_last_rssi = "homeassistant/sensor/heltec-mesh/last_rx_rssi/config";
+        mesh_last_snr = "homeassistant/sensor/heltec-mesh/last_rx_snr/config";
+        mesh_channel_util = "homeassistant/sensor/heltec-mesh/channel_utilization/config";
+        mesh_uptime = "homeassistant/sensor/heltec-mesh/uptime/config";
+        mesh_node_id = "homeassistant/sensor/heltec-mesh/mesh_node_id/config";
+        mesh_last_message = "homeassistant/sensor/heltec-mesh/last_message/config";
+        mesh_recent_messages = "homeassistant/sensor/meshtastic_bridge/recent_messages/config";
+        mesh_tx_channel = "homeassistant/select/heltec-mesh/tx_channel/config";
+        mesh_oled_mode = "homeassistant/select/heltec-mesh/oled_mode/config";
+        mesh_send_message = "homeassistant/text/heltec-mesh/send_message/config";
+        mesh_broadcast_nodeinfo = "homeassistant/button/heltec-mesh/broadcast_nodeinfo/config";
       };
       dashboards = [
         {
@@ -116,6 +135,88 @@
                   entities = [
                     "co2led_hum"
                     "relay_hum"
+                  ];
+                  period = "24h";
+                }
+              ];
+            }
+            {
+              title = "Meshtastic (Srbija / MediumFast)";
+              widgets = [
+                {
+                  type = "text";
+                  title = "Канал отправки";
+                  entity = "mesh_tx_channel";
+                }
+                {
+                  type = "text";
+                  title = "Отправить сообщение";
+                  entity = "mesh_send_message";
+                }
+                {
+                  type = "value";
+                  title = "Последние сообщения";
+                  entity = "mesh_recent_messages";
+                }
+                {
+                  type = "text";
+                  title = "OLED";
+                  entity = "mesh_oled_mode";
+                  props = {
+                    status_entity = "mesh_oled_active";
+                    status_label = "Экран";
+                  };
+                }
+                {
+                  type = "value";
+                  title = "Питание";
+                  entity = "mesh_power_source";
+                }
+                {
+                  type = "value";
+                  title = "Заряд";
+                  entity = "mesh_battery_pct";
+                }
+                {
+                  type = "value";
+                  title = "Узлы онлайн";
+                  entity = "mesh_nodes_online";
+                }
+                {
+                  type = "value";
+                  title = "Соседи (0-hop)";
+                  entity = "mesh_neighbors";
+                }
+                {
+                  type = "value";
+                  title = "Сигнал RSSI";
+                  entity = "mesh_last_rssi";
+                }
+                {
+                  type = "value";
+                  title = "Загрузка эфира";
+                  entity = "mesh_channel_util";
+                }
+                {
+                  type = "button";
+                  title = "Отправить NodeInfo";
+                  entity = "mesh_broadcast_nodeinfo";
+                }
+                {
+                  type = "chart";
+                  title = "Meshtastic — узлы и эфир";
+                  entities = [
+                    "mesh_nodes_online"
+                    "mesh_neighbors"
+                    "mesh_channel_util"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Heltec — батарея, В";
+                  entities = [
+                    "mesh_battery_v"
                   ];
                   period = "24h";
                 }

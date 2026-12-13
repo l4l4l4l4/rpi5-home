@@ -105,11 +105,13 @@ in
     ../../modules/grafana-kiosk.nix
     ../../modules/habibi-observer.nix
     ../../modules/esphome.nix
+    ../../modules/meshtastic-bridge.nix
     ../../modules/router-watchdog.nix
     ../../modules/lan-audio.nix
   ];
 
   services.routerWatchdog.enable = true;
+  services.meshtasticBridge.enable = true;
 
   # Pinned dbus.packages includes system.path, and the version command embeds
   # this string. Keep the deployed revision here so a source-only observer
