@@ -124,6 +124,62 @@
           ];
         }
       ];
+      automations = [
+        {
+          id = "co2_high_blink";
+          name = "Высокий CO₂ — мигать лентой";
+          description = "Если CO₂ на co2led > 1300 ppm и лента включена — мигать красным раз в минуту";
+          enabled = true;
+          cooldown_secs = 55;
+          triggers = [
+            {
+              type = "interval";
+              every_secs = 60;
+            }
+            {
+              type = "state";
+              entity = "co2led_co2";
+              above = 1300;
+            }
+          ];
+          conditions = [
+            {
+              entity = "co2led_co2";
+              above = 1300;
+            }
+            {
+              entity = "co2led_strip";
+              is_on = true;
+            }
+          ];
+          actions = [
+            {
+              type = "capture_state";
+              entity = "co2led_strip";
+              as = "prev";
+            }
+            {
+              type = "command";
+              entity = "co2led_strip";
+              command = {
+                action = "set_color";
+                r = 255;
+                g = 0;
+                b = 0;
+              };
+            }
+            {
+              type = "delay";
+              ms = 1000;
+            }
+            {
+              type = "restore_state";
+              entity = "co2led_strip";
+              from = "prev";
+            }
+          ];
+        }
+      ];
     };
   };
 
