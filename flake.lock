@@ -3,11 +3,11 @@
     "domovoy": {
       "flake": false,
       "locked": {
-        "lastModified": 1797116234,
-        "narHash": "sha256-1CNI0H5MITf4W0qT5dHCkwDJvmtXteXhwQC2H//vhps=",
+        "lastModified": 1797123518,
+        "narHash": "sha256-d8QbU1N3++fgJNy+4rBHuubF4WMDNS4LgH09IHQwJa8=",
         "ref": "refs/heads/master",
-        "rev": "46dc5ea3b336a5772c8e5241f31044787116dec7",
-        "revCount": 3,
+        "rev": "fb089e942983349b955dd23f9025cf76e68507e9",
+        "revCount": 4,
         "type": "git",
         "url": "file:///home/boobay/projects/my/domovoy"
       },
