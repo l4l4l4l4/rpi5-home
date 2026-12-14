@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace heltec_mesh {
 
@@ -62,10 +63,13 @@ inline float battery_percent(float voltage) {
 }
 
 // Infers USB vs. LiPo battery power on Heltec WiFi LoRa 32 V3 (no dedicated VBUS GPIO)
-// using a median-of-5 VBAT filter, rolling voltage trend, and transition hysteresis.
+// using a median-of-5 VBAT filter, rolling 120s voltage trend, and transition hysteresis.
+// Stationary-first: defaults to ExternalUsb at boot (even while charging a depleted LiPo)
+// and switches to Battery on sustained voltage drop (unplugging USB drops VBAT immediately
+// under ESP32-S3 Wi-Fi load).
 struct PowerEstimator {
   static constexpr std::size_t kMedianSize = 5;
-  static constexpr std::size_t kTrendSize = 6;
+  static constexpr std::size_t kTrendSize = 12;
   static constexpr std::uint8_t kConfirmSamples = 3;
 
   std::array<float, kMedianSize> raw_ring{};
@@ -92,7 +96,7 @@ struct PowerEstimator {
     return sorted[raw_count / 2];
   }
 
-  float update_trend(float v) {
+  void push_trend(float v) {
     if (trend_count < kTrendSize) {
       trend_ring[trend_count++] = v;
       trend_pos = trend_count % kTrendSize;
@@ -100,8 +104,6 @@ struct PowerEstimator {
       trend_ring[trend_pos] = v;
       trend_pos = (trend_pos + 1) % kTrendSize;
     }
-    const std::size_t oldest_idx = (trend_count < kTrendSize) ? 0 : trend_pos;
-    return v - trend_ring[oldest_idx];
   }
 
   PowerSource update(float raw_v) {
@@ -110,21 +112,29 @@ struct PowerEstimator {
       return apply_candidate(PowerSource::UsbNoBattery);
     }
 
+    const float prev_v = last_filtered_v;
     const float v = push_median(raw_v);
     last_filtered_v = v;
-    const float delta_v = update_trend(v);
+    push_trend(v);
+
+    float min_v = v;
+    float max_v = v;
+    for (std::size_t i = 0; i < trend_count; ++i) {
+      min_v = std::min(min_v, trend_ring[i]);
+      max_v = std::max(max_v, trend_ring[i]);
+    }
+    const bool not_falling = !std::isfinite(prev_v) || v >= prev_v - 0.002f;
+    const bool not_rising = !std::isfinite(prev_v) || v <= prev_v + 0.002f;
 
     PowerSource candidate = current;
-    if (v >= 4.22f) {
+    if (current == PowerSource::Unknown) {
       candidate = PowerSource::ExternalUsb;
-    } else if (trend_count >= 3 && delta_v >= 0.025f) {
+    } else if (v >= 4.18f) {
       candidate = PowerSource::ExternalUsb;
-    } else if (v < 4.05f && (trend_count < 3 || delta_v <= 0.005f)) {
+    } else if (trend_count >= 3 && (v - min_v) >= 0.015f && not_falling) {
+      candidate = PowerSource::ExternalUsb;
+    } else if (v < 4.15f && trend_count >= 3 && (max_v - v) >= 0.015f && not_rising) {
       candidate = PowerSource::Battery;
-    } else if (v < 4.15f && trend_count >= 3 && delta_v <= -0.008f) {
-      candidate = PowerSource::Battery;
-    } else if (current == PowerSource::Unknown) {
-      candidate = (v >= 4.15f) ? PowerSource::ExternalUsb : PowerSource::Battery;
     }
 
     return apply_candidate(candidate);
@@ -169,7 +179,7 @@ struct DisplayDecision {
   std::uint8_t page;
 };
 
-inline constexpr std::uint8_t kDisplayPages = 4;
+inline constexpr std::uint8_t kDisplayPages = 3;
 
 inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::uint32_t now_ms,
                                         std::uint32_t last_wake_ms, std::uint32_t last_msg_ms,
@@ -192,11 +202,13 @@ inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::u
     contrast = 0.15f;
   }
 
-  const std::uint32_t shift_step = (now_ms / 60000u) % 15u;
-  const std::int8_t shift_x = static_cast<std::int8_t>(shift_step % 5u) - 2;
-  const std::int8_t shift_y = static_cast<std::int8_t>(shift_step / 5u) - 1;
+  // +/-1 px shift every 60s keeps a dense 64x128 portrait layout inside bounds while preventing burn-in.
+  const std::uint32_t shift_step = (now_ms / 60000u) % 9u;
+  const std::int8_t shift_x = static_cast<std::int8_t>(shift_step % 3u) - 1;
+  const std::int8_t shift_y = static_cast<std::int8_t>(shift_step / 3u) - 1;
 
-  std::uint8_t page = static_cast<std::uint8_t>((now_ms / 15000u) % kDisplayPages);
+  // Stay on the full-density portrait cockpit (page 0) by default; auto-pop page 1 for 30s on new text.
+  std::uint8_t page = 0;
   if (manual_page_until_ms != 0 &&
       static_cast<std::int32_t>(manual_page_until_ms - now_ms) > 0) {
     page = static_cast<std::uint8_t>(manual_page % kDisplayPages);
@@ -205,6 +217,38 @@ inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::u
   }
 
   return DisplayDecision{screen_on, contrast, shift_x, shift_y, page};
+}
+
+// Extracts UTF-8 codepoint slice [start_cp, start_cp + max_cp) without splitting multibyte chars.
+inline std::string utf8_slice(const std::string &s, std::size_t start_cp, std::size_t max_cp) {
+  std::size_t i = 0;
+  std::size_t cp = 0;
+  std::size_t byte_start = s.size();
+  while (i < s.size()) {
+    if (cp == start_cp) byte_start = i;
+    if (cp == start_cp + max_cp) return s.substr(byte_start, i - byte_start);
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    std::size_t len = 1;
+    if ((c & 0xE0u) == 0xC0u)
+      len = 2;
+    else if ((c & 0xF0u) == 0xE0u)
+      len = 3;
+    else if ((c & 0xF8u) == 0xF0u)
+      len = 4;
+    i = std::min(s.size(), i + len);
+    ++cp;
+  }
+  if (byte_start >= s.size()) return {};
+  return s.substr(byte_start);
+}
+
+inline int rssi_bars(float rssi_dbm) {
+  if (!std::isfinite(rssi_dbm)) return 0;
+  if (rssi_dbm >= -75.0f) return 5;
+  if (rssi_dbm >= -90.0f) return 4;
+  if (rssi_dbm >= -102.0f) return 3;
+  if (rssi_dbm >= -112.0f) return 2;
+  return 1;
 }
 
 // Semtech SX1262 LoRa packet Time-on-Air for EU_868 MEDIUM_FAST (SF9, BW250kHz, CR4/5, preamble 16).

@@ -16,11 +16,13 @@ esphome:
   includes:
     - heltec_mesh_policy.h
   on_boot:
-    - priority: 800
+    - priority: 700
       then:
-        # Power on Vext (GPIO36 LOW) before I2C / SSD1306 initialization at priority 600.
-        - output.turn_on: vext_power
-        - delay: 50ms
+        # Runs strictly after vext_power switch setup (800) and before ssd1306_i2c setup (400).
+        # Synchronous delay lets the Vext 3.3V OLED rail stabilize before I2C reset/probe.
+        - lambda: |-
+            id(vext_power).turn_on();
+            delay(50);
     - priority: 200
       then:
         - lambda: |-
@@ -231,12 +233,16 @@ globals:
     restore_value: false
     initial_value: '""'
 
-output:
+switch:
   - platform: gpio
     id: vext_power
+    internal: true
     pin:
       number: GPIO36
       inverted: true
+    restore_mode: ALWAYS_ON
+
+output:
   - platform: gpio
     id: adc_ctrl
     pin:
@@ -251,23 +257,28 @@ i2c:
   sda: GPIO17
   scl: GPIO18
   frequency: 400kHz
-  scan: false
+  scan: true
 
 font:
   - file: "gfonts://Roboto Mono"
-    id: font_small
-    size: 9
+    id: font_tiny
+    size: 8
     glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяČĆŽŠĐčćžšđЈЉЊЋЂЏјљњћђџ'
   - file: "gfonts://Roboto Mono"
-    id: font_body
-    size: 11
+    id: font_med
+    size: 10
     glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяČĆŽŠĐčćžšđЈЉЊЋЂЏјљњћђџ'
+  - file: "gfonts://Roboto Mono"
+    id: font_big
+    size: 15
+    glyphs: ' 0123456789%+-.:V'
 
 display:
   - platform: ssd1306_i2c
     id: oled_display
     i2c_id: oled_i2c
     model: "SSD1306 128x64"
+    rotation: 90
     address: 0x3C
     reset_pin: GPIO21
     update_interval: 1s
@@ -277,79 +288,200 @@ display:
       const int oy = id(oled_shift_y);
       const auto now = id(belgrade_time).now();
       const auto pwr = heltec_mesh::power().current;
+      const bool on_usb = heltec_mesh::is_external_power(pwr);
       const float bpct = id(battery_percent_sensor).state;
+      const float bv = id(battery_voltage_sensor).state;
+      const float wrssi = id(wifi_rssi_sensor).state;
+      const bool mqtt_ok = mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected();
 
-      char hdr_right[16];
-      if (pwr == heltec_mesh::PowerSource::Battery && std::isfinite(bpct)) {
-        snprintf(hdr_right, sizeof(hdr_right), "BAT%3.0f%%", bpct);
-      } else if (now.is_valid()) {
-        snprintf(hdr_right, sizeof(hdr_right), "USB %02d:%02d", now.hour, now.minute);
+      auto fmt_age = [](float sec, char *buf, size_t n) {
+        if (!std::isfinite(sec) || sec < 0.0f) {
+          snprintf(buf, n, "--");
+        } else if (sec < 60.0f) {
+          snprintf(buf, n, "%.0fs", sec);
+        } else if (sec < 3600.0f) {
+          snprintf(buf, n, "%.0fm", sec / 60.0f);
+        } else {
+          snprintf(buf, n, "%.0fh", sec / 3600.0f);
+        }
+      };
+
+      // Top status bar (64x12): clock + WiFi bars + power badge.
+      if (now.is_valid()) {
+        it.printf(1 + ox, 1 + oy, id(font_tiny), "%02d:%02d", now.hour, now.minute);
       } else {
-        snprintf(hdr_right, sizeof(hdr_right), "USB");
+        it.printf(1 + ox, 1 + oy, id(font_tiny), "${node_short_name}");
       }
-
-      it.printf(2 + ox, 1 + oy, id(font_small), "${node_short_name} BG");
-      it.printf(126 + ox, 1 + oy, id(font_small), TextAlign::TOP_RIGHT, "%s", hdr_right);
-      it.line(2 + ox, 12 + oy, 125 + ox, 12 + oy);
+      const int wbars = std::isfinite(wrssi) ? (wrssi > -60 ? 3 : (wrssi > -75 ? 2 : 1)) : 0;
+      for (int b = 0; b < 3; ++b) {
+        const int bh = 2 + b * 2;
+        if (b < wbars) {
+          it.filled_rectangle(33 + b * 3 + ox, 9 - bh + oy, 2, bh);
+        } else {
+          it.draw_pixel_at(33 + b * 3 + ox, 8 + oy);
+        }
+      }
+      if (on_usb) {
+        it.filled_rectangle(44 + ox, 1 + oy, 19, 9);
+        it.print(46 + ox, 1 + oy, id(font_tiny), COLOR_OFF, "USB");
+      } else if (std::isfinite(bpct)) {
+        it.printf(63 + ox, 1 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "%.0f%%", bpct);
+      } else {
+        it.print(63 + ox, 1 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "BAT");
+      }
+      it.line(1 + ox, 11 + oy, 62 + ox, 11 + oy);
 
       const uint8_t page = id(oled_page);
       if (page == 0) {
+        // === PORTRAIT COCKPIT (64x128): all key telemetry at a glance ===
         const float online = id(mesh_nodes_online).state;
+        const float known = id(mesh_nodes_known).state;
         const float nbrs = id(mesh_neighbors).state;
         const float age = id(mesh_last_rx_age).state;
-        it.printf(2 + ox, 16 + oy, id(font_body), "Nodes: %.0f (nbr %.0f)",
-                  std::isfinite(online) ? online : 0.0f,
-                  std::isfinite(nbrs) ? nbrs : 0.0f);
-        if (std::isfinite(id(last_rssi_val))) {
-          it.printf(2 + ox, 31 + oy, id(font_body), "RF: %.0fdBm %.1fdB",
-                    id(last_rssi_val), id(last_snr_val));
-        } else {
-          it.print(2 + ox, 31 + oy, id(font_body), "RF: listening...");
-        }
-        if (std::isfinite(age)) {
-          it.printf(2 + ox, 47 + oy, id(font_small), "Last RX: %.0fs ago", age);
-        } else {
-          it.print(2 + ox, 47 + oy, id(font_small), "Last RX: none yet");
-        }
-      } else if (page == 1) {
-        if (id(has_msg)) {
-          it.printf(2 + ox, 15 + oy, id(font_small), "[%s] %s",
-                    id(last_msg_channel_str).c_str(), id(last_msg_from_str).c_str());
-          const std::string &m = id(last_msg_text_str);
-          const size_t n = m.size();
-          it.printf(2 + ox, 27 + oy, id(font_body), "%s", m.substr(0, std::min<size_t>(18, n)).c_str());
-          if (n > 18) {
-            it.printf(2 + ox, 40 + oy, id(font_body), "%s", m.substr(18, std::min<size_t>(18, n - 18)).c_str());
-          }
-          if (n > 36) {
-            it.printf(2 + ox, 52 + oy, id(font_small), "%s", m.substr(36, std::min<size_t>(22, n - 36)).c_str());
-          }
-        } else {
-          it.print(2 + ox, 26 + oy, id(font_body), "No messages yet");
-          it.print(2 + ox, 42 + oy, id(font_small), "Srbija / MediumFast");
-        }
-      } else if (page == 2) {
         const float rx = id(mesh_rx_packets).state;
         const float tx = id(mesh_tx_packets).state;
         const float rel = id(mesh_relayed_packets).state;
         const float cu = id(channel_util_sensor).state;
         const float au = id(air_util_tx_sensor).state;
-        it.printf(2 + ox, 16 + oy, id(font_body), "RX:%.0f TX:%.0f",
-                  std::isfinite(rx) ? rx : 0.0f, std::isfinite(tx) ? tx : 0.0f);
-        it.printf(2 + ox, 31 + oy, id(font_body), "Relay: %.0f",
-                  std::isfinite(rel) ? rel : 0.0f);
-        it.printf(2 + ox, 47 + oy, id(font_small), "ChUtil %.1f%% Tx %.1f%%",
-                  std::isfinite(cu) ? cu : 0.0f, std::isfinite(au) ? au : 0.0f);
+
+        // 1) Mesh nodes hero block (y=13..38)
+        it.printf(1 + ox, 13 + oy, id(font_tiny), "EU868");
+        it.printf(63 + ox, 13 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "%s", mqtt_ok ? "MQ:OK" : "MQ:--");
+        it.printf(1 + ox, 21 + oy, id(font_big), "%.0f", std::isfinite(online) ? online : 0.0f);
+        it.printf(63 + ox, 22 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "nbr %.0f",
+                  std::isfinite(nbrs) ? nbrs : 0.0f);
+        it.printf(63 + ox, 30 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "db %.0f",
+                  std::isfinite(known) ? known : 0.0f);
+        it.line(1 + ox, 39 + oy, 62 + ox, 39 + oy);
+
+        // 2) RF signal quality & channel utilization (y=41..67)
+        if (std::isfinite(id(last_rssi_val))) {
+          it.printf(1 + ox, 41 + oy, id(font_tiny), "%4.0fdB", id(last_rssi_val));
+          const int bars = heltec_mesh::rssi_bars(id(last_rssi_val));
+          for (int b = 0; b < 5; ++b) {
+            const int bh = 2 + b;
+            const int bx = 46 + b * 3 + ox;
+            const int by = 48 - bh + oy;
+            if (b < bars) {
+              it.filled_rectangle(bx, by, 2, bh);
+            } else {
+              it.draw_pixel_at(bx, 47 + oy);
+            }
+          }
+        } else {
+          it.print(1 + ox, 41 + oy, id(font_tiny), "RF: idle");
+        }
+        char age_buf[8];
+        fmt_age(age, age_buf, sizeof(age_buf));
+        if (std::isfinite(id(last_snr_val))) {
+          it.printf(1 + ox, 50 + oy, id(font_tiny), "S%+.0f", id(last_snr_val));
+        } else {
+          it.print(1 + ox, 50 + oy, id(font_tiny), "S--");
+        }
+        it.printf(63 + ox, 50 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "RX %s", age_buf);
+
+        const float cu_safe = std::isfinite(cu) ? std::clamp(cu, 0.0f, 100.0f) : 0.0f;
+        it.print(1 + ox, 59 + oy, id(font_tiny), "CH");
+        it.rectangle(14 + ox, 60 + oy, 24, 6);
+        const int cu_fill = static_cast<int>(cu_safe * 22.0f / 100.0f + 0.5f);
+        if (cu_fill > 0) it.filled_rectangle(15 + ox, 61 + oy, std::min(22, cu_fill), 4);
+        it.printf(63 + ox, 59 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "%3.0f%%", cu_safe);
+        it.line(1 + ox, 68 + oy, 62 + ox, 68 + oy);
+
+        // 3) Packet counters (y=70..86)
+        it.printf(1 + ox, 70 + oy, id(font_tiny), "RX:%-4.0f", std::isfinite(rx) ? rx : 0.0f);
+        it.printf(63 + ox, 70 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "TX:%.0f",
+                  std::isfinite(tx) ? tx : 0.0f);
+        it.printf(1 + ox, 79 + oy, id(font_tiny), "RL:%-4.0f", std::isfinite(rel) ? rel : 0.0f);
+        it.printf(63 + ox, 79 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "A:%.0f%%",
+                  std::isfinite(au) ? au : 0.0f);
+        it.line(1 + ox, 88 + oy, 62 + ox, 88 + oy);
+
+        // 4) Power & battery gauge (y=90..102)
+        if (std::isfinite(bv)) {
+          it.printf(1 + ox, 90 + oy, id(font_tiny), "%.2fV", bv);
+        } else {
+          it.print(1 + ox, 90 + oy, id(font_tiny), "--V");
+        }
+        if (std::isfinite(bpct)) {
+          it.printf(63 + ox, 90 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "%.0f%%", bpct);
+        } else {
+          it.print(63 + ox, 90 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "NO BAT");
+        }
+        it.rectangle(1 + ox, 99 + oy, 60, 4);
+        it.filled_rectangle(61 + ox, 100 + oy, 2, 2);
+        const float bp_safe = std::isfinite(bpct) ? std::clamp(bpct, 0.0f, 100.0f) : (on_usb ? 100.0f : 0.0f);
+        const int bp_fill = static_cast<int>(bp_safe * 58.0f / 100.0f + 0.5f);
+        if (bp_fill > 0) it.filled_rectangle(2 + ox, 100 + oy, std::min(58, bp_fill), 2);
+        it.line(1 + ox, 105 + oy, 62 + ox, 105 + oy);
+
+        // 5) Bottom live message ticker (y=107..127)
+        if (id(has_msg)) {
+          const char ch_tag = id(last_msg_channel_str).empty() ? '?' : id(last_msg_channel_str)[0];
+          const std::string &from_s = id(last_msg_from_str);
+          const std::string short_id = from_s.size() > 4 ? from_s.substr(from_s.size() - 4) : from_s;
+          it.printf(1 + ox, 106 + oy, id(font_tiny), "[%c]!%s", ch_tag, short_id.c_str());
+          it.printf(1 + ox, 114 + oy, id(font_tiny), "%s",
+                    heltec_mesh::utf8_slice(id(last_msg_text_str), 0, 12).c_str());
+          it.printf(1 + ox, 121 + oy, id(font_tiny), "%s",
+                    heltec_mesh::utf8_slice(id(last_msg_text_str), 12, 12).c_str());
+        } else {
+          it.print(1 + ox, 107 + oy, id(font_tiny), "Srbija / MF");
+          it.printf(1 + ox, 117 + oy, id(font_tiny), "%s", id(mesh_node_id).state.c_str());
+        }
+      } else if (page == 1) {
+        // === FULL MESSAGE VIEW (auto-pop 30s on new text or PRG click) ===
+        if (id(has_msg)) {
+          const float msg_age_s = static_cast<float>(millis() - id(last_msg_ms)) / 1000.0f;
+          char age_buf[8];
+          fmt_age(msg_age_s, age_buf, sizeof(age_buf));
+          it.printf(1 + ox, 13 + oy, id(font_tiny), "%s",
+                    heltec_mesh::utf8_slice(id(last_msg_channel_str), 0, 7).c_str());
+          it.printf(63 + ox, 13 + oy, id(font_tiny), TextAlign::TOP_RIGHT, "%s", age_buf);
+          it.printf(1 + ox, 22 + oy, id(font_tiny), "%s", id(last_msg_from_str).c_str());
+          it.line(1 + ox, 31 + oy, 62 + ox, 31 + oy);
+          for (int line = 0; line < 8; ++line) {
+            const std::string chunk = heltec_mesh::utf8_slice(id(last_msg_text_str), line * 10u, 10u);
+            if (chunk.empty()) break;
+            it.printf(1 + ox, 34 + line * 11 + oy, id(font_med), "%s", chunk.c_str());
+          }
+        } else {
+          it.print(1 + ox, 20 + oy, id(font_med), "No msgs");
+          it.print(1 + ox, 36 + oy, id(font_tiny), "Listening:");
+          it.print(1 + ox, 47 + oy, id(font_tiny), "- Srbija");
+          it.print(1 + ox, 57 + oy, id(font_tiny), "- MediumFast");
+        }
       } else {
-        const float v = id(battery_voltage_sensor).state;
-        const float wrssi = id(wifi_rssi_sensor).state;
-        it.printf(2 + ox, 16 + oy, id(font_body), "%s %.2fV",
-                  heltec_mesh::power_source_label(pwr),
-                  std::isfinite(v) ? v : 0.0f);
-        it.printf(2 + ox, 31 + oy, id(font_body), "WiFi: %.0f dBm",
+        // === SYSTEM & RADIO DIAGNOSTICS (PRG click) ===
+        const float up_s = id(node_uptime_sensor).state;
+        const uint32_t up = std::isfinite(up_s) ? static_cast<uint32_t>(up_s) : 0u;
+        const uint32_t days = up / 86400u;
+        const uint32_t hrs = (up % 86400u) / 3600u;
+        const uint32_t mins = (up % 3600u) / 60u;
+
+        it.print(1 + ox, 13 + oy, id(font_med), "${node_long_name}");
+        it.printf(1 + ox, 25 + oy, id(font_tiny), "ID %s", id(mesh_node_id).state.c_str());
+        it.line(1 + ox, 35 + oy, 62 + ox, 35 + oy);
+
+        it.print(1 + ox, 37 + oy, id(font_tiny), "869.525 MHz");
+        it.print(1 + ox, 46 + oy, id(font_tiny), "SF9 BW250 22");
+        it.printf(1 + ox, 55 + oy, id(font_tiny), "TX:%s",
+                  heltec_mesh::utf8_slice(id(tx_channel_select).current_option(), 0, 9).c_str());
+        it.line(1 + ox, 65 + oy, 62 + ox, 65 + oy);
+
+        it.printf(1 + ox, 67 + oy, id(font_tiny), "WiFi %.0fdBm",
                   std::isfinite(wrssi) ? wrssi : 0.0f);
-        it.printf(2 + ox, 47 + oy, id(font_small), "ID: %s",
-                  id(mesh_node_id).state.c_str());
+        it.printf(1 + ox, 76 + oy, id(font_tiny), "%s",
+                  heltec_mesh::utf8_slice(id(wifi_ip_sensor).state, 0, 12).c_str());
+        it.printf(1 + ox, 85 + oy, id(font_tiny), "%s",
+                  heltec_mesh::utf8_slice(id(wifi_ip_sensor).state, 12, 12).c_str());
+        it.printf(1 + ox, 94 + oy, id(font_tiny), "MQTT: %s", mqtt_ok ? "OK" : "DOWN");
+        it.line(1 + ox, 104 + oy, 62 + ox, 104 + oy);
+
+        it.printf(1 + ox, 106 + oy, id(font_tiny), "UP %ud %02u:%02u",
+                  (unsigned) days, (unsigned) hrs, (unsigned) mins);
+        it.printf(1 + ox, 116 + oy, id(font_tiny), "%s %.2fV",
+                  heltec_mesh::power_source_label(pwr), std::isfinite(bv) ? bv : 0.0f);
       }
 
 binary_sensor:
@@ -469,6 +601,10 @@ text_sensor:
     node_id:
       id: mesh_node_id
       name: "Mesh Node ID"
+  - platform: wifi_info
+    ip_address:
+      id: wifi_ip_sensor
+      internal: true
   - platform: template
     id: power_source_sensor
     name: "Power Source"

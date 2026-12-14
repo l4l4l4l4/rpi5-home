@@ -49,6 +49,13 @@ int main() {
       prev_pct = pct;
     }
 
+    // Booting on USB with a deeply discharged LiPo (3.45V charging slowly) stays ExternalUsb.
+    heltec_mesh::PowerEstimator charging_boot;
+    assert(charging_boot.update(3.45f) == heltec_mesh::PowerSource::ExternalUsb);
+    assert(charging_boot.update(3.46f) == heltec_mesh::PowerSource::ExternalUsb);
+    assert(charging_boot.update(3.46f) == heltec_mesh::PowerSource::ExternalUsb);
+    assert(charging_boot.update(3.47f) == heltec_mesh::PowerSource::ExternalUsb);
+
     // USB connected (4.24V) ignores single TX voltage sag spike.
     heltec_mesh::PowerEstimator est;
     assert(est.update(4.24f) == heltec_mesh::PowerSource::ExternalUsb);
@@ -66,14 +73,10 @@ int main() {
     est.update(3.98f);
     assert(est.current == heltec_mesh::PowerSource::Battery);
 
-    // Plugging USB back in while LiPo is partially depleted -> rising slope detects charging
-    // after median-of-5 lag + 3-sample holdoff.
-    est.update(4.03f);
-    est.update(4.08f);
-    est.update(4.12f);
-    est.update(4.16f);
-    est.update(4.19f);
-    est.update(4.20f);
+    // Plugging USB back in while LiPo is partially depleted -> rising slope detects charging.
+    for (float v : {4.03f, 4.08f, 4.12f, 4.16f, 4.19f, 4.20f, 4.21f}) {
+      est.update(v);
+    }
     assert(est.current == heltec_mesh::PowerSource::ExternalUsb);
 
     // No battery connected (floating > 4.45V or < 2.5V).
@@ -86,8 +89,19 @@ int main() {
         heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 120000u, 0u, 0u, false,
         0u, 0u, 14, true);
     assert(day_usb.screen_on && std::fabs(day_usb.contrast - 0.35f) < 0.001f);
-    assert(day_usb.shift_x >= -2 && day_usb.shift_x <= 2);
+    assert(day_usb.shift_x >= -1 && day_usb.shift_x <= 1);
     assert(day_usb.shift_y >= -1 && day_usb.shift_y <= 1);
+    assert(day_usb.page == 0);
+
+    // UTF-8 safe slicing for Cyrillic & Serbian Latin on 64px portrait OLED.
+    assert(heltec_mesh::utf8_slice("Привет, Белград!", 0, 6) == "Привет");
+    assert(heltec_mesh::utf8_slice("Привет, Белград!", 8, 7) == "Белград");
+    assert(heltec_mesh::utf8_slice("ČĆŽŠĐčćžšđ", 0, 5) == "ČĆŽŠĐ");
+    assert(heltec_mesh::utf8_slice("abc", 10, 5).empty());
+    assert(heltec_mesh::rssi_bars(NAN) == 0);
+    assert(heltec_mesh::rssi_bars(-70.0f) == 5);
+    assert(heltec_mesh::rssi_bars(-100.0f) == 3);
+    assert(heltec_mesh::rssi_bars(-125.0f) == 1);
 
     const auto night_usb = heltec_mesh::evaluate_display(
         heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 120000u, 0u, 0u, false,
