@@ -179,7 +179,8 @@ struct DisplayDecision {
   std::uint8_t page;
 };
 
-inline constexpr std::uint8_t kDisplayPages = 3;
+inline constexpr std::uint8_t kDisplayPages = 6;
+inline constexpr std::uint8_t kMessagePage = 3;
 
 inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::uint32_t now_ms,
                                         std::uint32_t last_wake_ms, std::uint32_t last_msg_ms,
@@ -202,18 +203,18 @@ inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::u
     contrast = 0.15f;
   }
 
-  // +/-1 px shift every 60s keeps a dense 64x128 portrait layout inside bounds while preventing burn-in.
+  // +/-1 px shift every 60s keeps the 64x128 portrait layout inside bounds while preventing burn-in.
   const std::uint32_t shift_step = (now_ms / 60000u) % 9u;
   const std::int8_t shift_x = static_cast<std::int8_t>(shift_step % 3u) - 1;
   const std::int8_t shift_y = static_cast<std::int8_t>(shift_step / 3u) - 1;
 
-  // Stay on the full-density portrait cockpit (page 0) by default; auto-pop page 1 for 30s on new text.
-  std::uint8_t page = 0;
+  // Auto-cycle all 6 big-font pages every 5s; pop message page for 25s on new text.
+  std::uint8_t page = static_cast<std::uint8_t>((now_ms / 5000u) % kDisplayPages);
   if (manual_page_until_ms != 0 &&
       static_cast<std::int32_t>(manual_page_until_ms - now_ms) > 0) {
     page = static_cast<std::uint8_t>(manual_page % kDisplayPages);
-  } else if (has_msg && static_cast<std::uint32_t>(now_ms - last_msg_ms) < 30000u) {
-    page = 1;
+  } else if (has_msg && static_cast<std::uint32_t>(now_ms - last_msg_ms) < 25000u) {
+    page = kMessagePage;
   }
 
   return DisplayDecision{screen_on, contrast, shift_x, shift_y, page};

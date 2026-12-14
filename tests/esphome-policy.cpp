@@ -84,7 +84,7 @@ int main() {
     assert(no_batt.update(0.10f) == heltec_mesh::PowerSource::UsbNoBattery);
     assert(heltec_mesh::is_external_power(no_batt.current));
 
-    // OLED policy: always-on on USB, night dimming, anti-burn-in shift, battery 30s timeout.
+    // OLED policy: always-on on USB, night dimming, anti-burn-in shift, 6-page auto-cycle, battery 30s timeout.
     const auto day_usb = heltec_mesh::evaluate_display(
         heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 120000u, 0u, 0u, false,
         0u, 0u, 14, true);
@@ -92,6 +92,10 @@ int main() {
     assert(day_usb.shift_x >= -1 && day_usb.shift_x <= 1);
     assert(day_usb.shift_y >= -1 && day_usb.shift_y <= 1);
     assert(day_usb.page == 0);
+    const auto next_page = heltec_mesh::evaluate_display(
+        heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 125000u, 0u, 0u, false,
+        0u, 0u, 14, true);
+    assert(next_page.page == 1);
 
     // UTF-8 safe slicing for Cyrillic & Serbian Latin on 64px portrait OLED.
     assert(heltec_mesh::utf8_slice("Привет, Белград!", 0, 6) == "Привет");
@@ -121,7 +125,7 @@ int main() {
     const auto incoming_msg = heltec_mesh::evaluate_display(
         heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 50000u, 0u, 45000u,
         true, 0u, 0u, 14, true);
-    assert(incoming_msg.page == 1);
+    assert(incoming_msg.page == heltec_mesh::kMessagePage);
 
     const auto force_off = heltec_mesh::evaluate_display(
         heltec_mesh::OledMode::AlwaysOff, heltec_mesh::PowerSource::ExternalUsb, 50000u, 0u, 0u,
