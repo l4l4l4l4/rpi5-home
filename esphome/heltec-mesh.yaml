@@ -76,6 +76,28 @@ mqtt:
   discovery: true
   discovery_prefix: homeassistant
   reboot_timeout: 0s
+  on_json_message:
+    - topic: heltec-mesh/mesh/tx
+      then:
+        - lambda: |-
+            const std::string text = x["text"] | "";
+            if (text.empty()) return;
+            const std::string ch = x["channel"] | "Srbija";
+            const std::string to_str = x["to"] | "^all";
+            uint32_t dest = 0xFFFFFFFFu;
+            if (!to_str.empty() && to_str[0] == '!' && to_str.size() >= 2) {
+              char *endp = nullptr;
+              const unsigned long parsed = strtoul(to_str.c_str() + 1, &endp, 16);
+              if (endp != nullptr && *endp == '\0') {
+                dest = static_cast<uint32_t>(parsed);
+              }
+            }
+            const bool want_ack = x["want_ack"] | (dest != 0xFFFFFFFFu);
+            id(mesh_node).send_text(text, dest, ch, want_ack);
+            const uint32_t now = millis();
+            heltec_mesh::airtime().record_tx(now, text.size() + 24u);
+            heltec_mesh::activity_24h().record_packet(now);
+            ESP_LOGI("mesh", "MQTT TX -> %s on %s: %s", to_str.c_str(), ch.c_str(), text.c_str());
 
 time:
   - platform: sntp
@@ -170,6 +192,21 @@ meshtastic:
           std::string formatted = "[" + channel + "] " + std::string(sender_buf) + ": " + text;
           id(last_message_from_sensor).publish_state(sender_buf);
           id(last_message_sensor).publish_state(formatted);
+          if (mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected()) {
+            const std::string sender_s(sender_buf);
+            const std::string ch_s = channel;
+            const std::string text_s = text;
+            const float rssi_v = id(last_rssi_val);
+            const float snr_v = id(last_snr_val);
+            mqtt::global_mqtt_client->publish_json("heltec-mesh/mesh/rx",
+                [sender_s, ch_s, text_s, rssi_v, snr_v](JsonObject root) {
+                  root["from"] = sender_s;
+                  root["channel"] = ch_s;
+                  root["text"] = text_s;
+                  if (std::isfinite(rssi_v)) root["rssi"] = rssi_v;
+                  if (std::isfinite(snr_v)) root["snr"] = snr_v;
+                });
+          }
           ESP_LOGI("mesh", "RX text from %s on %s: %s", sender_buf, channel.c_str(), text.c_str());
 
 globals:

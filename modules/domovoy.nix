@@ -29,10 +29,24 @@
       version = 1;
       listen = "100.80.29.52:1880";
       home_dashboard = "home";
-      integrations.mqtt = {
-        host = "127.0.0.1";
-        port = 1883;
-        discovery_prefix = "homeassistant";
+      integrations = {
+        mqtt = {
+          host = "127.0.0.1";
+          port = 1883;
+          discovery_prefix = "homeassistant";
+        };
+        meshtastic = {
+          enabled = true;
+          root_topic = "msh";
+          region = "EU_868";
+          tx_topic = "heltec-mesh/mesh/tx";
+          rx_topic = "heltec-mesh/mesh/rx";
+          local_name = "lalala";
+          default_channels = [
+            "Srbija"
+            "MediumFast"
+          ];
+        };
       };
       aliases = {
         relay_mode = "homeassistant/select/plant-relay/relay_mode/config";
@@ -53,9 +67,15 @@
         mesh_nodes_online = "homeassistant/sensor/heltec-mesh/mesh_nodes_online/config";
         mesh_nodes_known = "homeassistant/sensor/heltec-mesh/mesh_nodes_known/config";
         mesh_neighbors = "homeassistant/sensor/heltec-mesh/mesh_neighbors/config";
+        mesh_last_rx_age = "homeassistant/sensor/heltec-mesh/last_mesh_rx_age/config";
+        mesh_rx_packets = "homeassistant/sensor/heltec-mesh/mesh_rx_packets/config";
+        mesh_tx_packets = "homeassistant/sensor/heltec-mesh/mesh_tx_packets/config";
+        mesh_relayed_packets = "homeassistant/sensor/heltec-mesh/mesh_relayed_packets/config";
         mesh_last_rssi = "homeassistant/sensor/heltec-mesh/last_rx_rssi/config";
         mesh_last_snr = "homeassistant/sensor/heltec-mesh/last_rx_snr/config";
         mesh_channel_util = "homeassistant/sensor/heltec-mesh/channel_utilization/config";
+        mesh_air_util_tx = "homeassistant/sensor/heltec-mesh/air_util_tx/config";
+        mesh_wifi_rssi = "homeassistant/sensor/heltec-mesh/wifi_signal/config";
         mesh_uptime = "homeassistant/sensor/heltec-mesh/uptime/config";
         mesh_node_id = "homeassistant/sensor/heltec-mesh/mesh_node_id/config";
         mesh_last_message = "homeassistant/sensor/heltec-mesh/last_message/config";
@@ -140,43 +160,25 @@
                 }
               ];
             }
+          ];
+        }
+        {
+          id = "meshtastic";
+          title = "Meshtastic";
+          layout = "responsive";
+          sections = [
             {
-              title = "Meshtastic (Srbija / MediumFast)";
+              title = "Чаты";
               widgets = [
                 {
-                  type = "text";
-                  title = "Канал отправки";
-                  entity = "mesh_tx_channel";
+                  type = "mesh_chat";
+                  title = "Meshtastic — чаты (Srbija / MediumFast / DM)";
                 }
-                {
-                  type = "text";
-                  title = "Отправить сообщение";
-                  entity = "mesh_send_message";
-                }
-                {
-                  type = "value";
-                  title = "Последние сообщения";
-                  entity = "mesh_recent_messages";
-                }
-                {
-                  type = "text";
-                  title = "OLED";
-                  entity = "mesh_oled_mode";
-                  props = {
-                    status_entity = "mesh_oled_active";
-                    status_label = "Экран";
-                  };
-                }
-                {
-                  type = "value";
-                  title = "Питание";
-                  entity = "mesh_power_source";
-                }
-                {
-                  type = "value";
-                  title = "Заряд";
-                  entity = "mesh_battery_pct";
-                }
+              ];
+            }
+            {
+              title = "Нода lalala";
+              widgets = [
                 {
                   type = "value";
                   title = "Узлы онлайн";
@@ -189,8 +191,23 @@
                 }
                 {
                   type = "value";
+                  title = "Узлы в базе";
+                  entity = "mesh_nodes_known";
+                }
+                {
+                  type = "value";
                   title = "Сигнал RSSI";
                   entity = "mesh_last_rssi";
+                }
+                {
+                  type = "value";
+                  title = "SNR";
+                  entity = "mesh_last_snr";
+                }
+                {
+                  type = "value";
+                  title = "Возраст последнего RX";
+                  entity = "mesh_last_rx_age";
                 }
                 {
                   type = "value";
@@ -198,25 +215,135 @@
                   entity = "mesh_channel_util";
                 }
                 {
+                  type = "value";
+                  title = "Air Util TX";
+                  entity = "mesh_air_util_tx";
+                }
+                {
+                  type = "value";
+                  title = "RX пакеты";
+                  entity = "mesh_rx_packets";
+                }
+                {
+                  type = "value";
+                  title = "TX пакеты";
+                  entity = "mesh_tx_packets";
+                }
+                {
+                  type = "value";
+                  title = "Ретрансляции";
+                  entity = "mesh_relayed_packets";
+                }
+                {
+                  type = "value";
+                  title = "Питание";
+                  entity = "mesh_power_source";
+                }
+                {
+                  type = "value";
+                  title = "Заряд батареи";
+                  entity = "mesh_battery_pct";
+                }
+                {
+                  type = "value";
+                  title = "Напряжение батареи";
+                  entity = "mesh_battery_v";
+                }
+                {
+                  type = "value";
+                  title = "Wi-Fi сигнал";
+                  entity = "mesh_wifi_rssi";
+                }
+                {
+                  type = "value";
+                  title = "Node ID";
+                  entity = "mesh_node_id";
+                }
+                {
+                  type = "text";
+                  title = "OLED";
+                  entity = "mesh_oled_mode";
+                  props = {
+                    status_entity = "mesh_oled_active";
+                    status_label = "Экран";
+                  };
+                }
+                {
                   type = "button";
                   title = "Отправить NodeInfo";
                   entity = "mesh_broadcast_nodeinfo";
                 }
+              ];
+            }
+            {
+              title = "Статистика и графики";
+              widgets = [
                 {
                   type = "chart";
-                  title = "Meshtastic — узлы и эфир";
+                  title = "Узлы онлайн, соседи и база";
                   entities = [
                     "mesh_nodes_online"
                     "mesh_neighbors"
-                    "mesh_channel_util"
+                    "mesh_nodes_known"
                   ];
                   period = "24h";
                 }
                 {
                   type = "chart";
-                  title = "Heltec — батарея, В";
+                  title = "Радиосигнал RSSI, dBm";
+                  entities = [
+                    "mesh_last_rssi"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Сигнал/шум SNR, dB";
+                  entities = [
+                    "mesh_last_snr"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Загрузка эфира (ChUtil / AirTX), %";
+                  entities = [
+                    "mesh_channel_util"
+                    "mesh_air_util_tx"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Трафик пакетов (RX / TX / Relay)";
+                  entities = [
+                    "mesh_rx_packets"
+                    "mesh_tx_packets"
+                    "mesh_relayed_packets"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Батарея Heltec, В";
                   entities = [
                     "mesh_battery_v"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Заряд батареи, %";
+                  entities = [
+                    "mesh_battery_pct"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Wi-Fi сигнал, dBm";
+                  entities = [
+                    "mesh_wifi_rssi"
                   ];
                   period = "24h";
                 }
