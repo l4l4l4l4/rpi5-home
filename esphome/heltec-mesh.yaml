@@ -148,7 +148,9 @@ meshtastic:
         downlink: true
     on_packet:
       - lambda: |-
-          heltec_mesh::airtime().record_rx(millis(), payload.size() + 16u);
+          const uint32_t now = millis();
+          heltec_mesh::airtime().record_rx(now, payload.size() + 16u);
+          heltec_mesh::activity_24h().record_packet(now);
           id(last_rssi_val) = rssi;
           id(last_snr_val) = snr;
           id(last_rssi_sensor).publish_state(rssi);
@@ -158,14 +160,13 @@ meshtastic:
           }
     on_text:
       - lambda: |-
+          const uint32_t now = millis();
           char sender_buf[12];
           snprintf(sender_buf, sizeof(sender_buf), "!%08x", (unsigned) from);
-          id(last_msg_from_str) = sender_buf;
-          id(last_msg_channel_str) = channel;
-          id(last_msg_text_str) = text;
+          heltec_mesh::messages().push(sender_buf, channel, text, now);
           id(has_msg) = true;
-          id(last_msg_ms) = millis();
-          id(last_wake_ms) = millis();
+          id(last_msg_ms) = now;
+          id(last_wake_ms) = now;
           std::string formatted = "[" + channel + "] " + std::string(sender_buf) + ": " + text;
           id(last_message_from_sensor).publish_state(sender_buf);
           id(last_message_sensor).publish_state(formatted);
@@ -220,18 +221,6 @@ globals:
     type: float
     restore_value: false
     initial_value: "NAN"
-  - id: last_msg_from_str
-    type: std::string
-    restore_value: false
-    initial_value: '""'
-  - id: last_msg_channel_str
-    type: std::string
-    restore_value: false
-    initial_value: '""'
-  - id: last_msg_text_str
-    type: std::string
-    restore_value: false
-    initial_value: '""'
 
 switch:
   - platform: gpio
@@ -286,17 +275,15 @@ display:
       if (!id(oled_is_on)) return;
       const int ox = id(oled_shift_x);
       const int oy = id(oled_shift_y);
-      const auto now = id(belgrade_time).now();
+      const uint32_t now_ms = millis();
       const auto pwr = heltec_mesh::power().current;
       const bool on_usb = heltec_mesh::is_external_power(pwr);
       const float bpct = id(battery_percent_sensor).state;
-      const float bv = id(battery_voltage_sensor).state;
-      const float wrssi = id(wifi_rssi_sensor).state;
       const bool mqtt_ok = mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected();
 
       auto fmt_age = [](float sec, char *buf, size_t n) {
         if (!std::isfinite(sec) || sec < 0.0f) {
-          snprintf(buf, n, "idle");
+          snprintf(buf, n, "--");
         } else if (sec < 60.0f) {
           snprintf(buf, n, "%.0fs", sec);
         } else if (sec < 3600.0f) {
@@ -306,154 +293,125 @@ display:
         }
       };
 
-      // Top bar (y=0..14): large clock + USB/battery badge.
-      if (now.is_valid()) {
-        it.printf(1 + ox, 1 + oy, id(font_sm), "%02d:%02d", now.hour, now.minute);
-      } else {
-        it.printf(1 + ox, 1 + oy, id(font_sm), "${node_short_name}");
-      }
-      if (on_usb) {
-        it.filled_rectangle(40 + ox, 1 + oy, 23, 12);
-        it.print(42 + ox, 1 + oy, id(font_sm), COLOR_OFF, "USB");
-      } else if (std::isfinite(bpct)) {
-        it.printf(63 + ox, 1 + oy, id(font_sm), TextAlign::TOP_RIGHT, "%.0f%%", bpct);
-      } else {
-        it.print(63 + ox, 1 + oy, id(font_sm), TextAlign::TOP_RIGHT, "BAT");
-      }
-      it.line(1 + ox, 14 + oy, 62 + ox, 14 + oy);
-
       const uint8_t page = id(oled_page);
       if (page == 0) {
-        // === PAGE 0: MESH NODES ===
+        // === PAGE 0: NODES + RSSI + CHANNEL STATUS (full 64x128, no time header) ===
         const float online = id(mesh_nodes_online).state;
         const float known = id(mesh_nodes_known).state;
         const float nbrs = id(mesh_neighbors).state;
         const float age = id(mesh_last_rx_age).state;
+        const float rx = id(mesh_rx_packets).state;
+        const float cu = id(channel_util_sensor).state;
+        const float cu_safe = std::isfinite(cu) ? std::clamp(cu, 0.0f, 100.0f) : 0.0f;
         char age_buf[10];
         fmt_age(age, age_buf, sizeof(age_buf));
 
-        it.print(1 + ox, 17 + oy, id(font_sm), "NODES");
-        it.printf(1 + ox, 29 + oy, id(font_xl), "%.0f", std::isfinite(online) ? online : 0.0f);
-        it.printf(1 + ox, 57 + oy, id(font_md), "NBR %.0f", std::isfinite(nbrs) ? nbrs : 0.0f);
-        it.printf(1 + ox, 74 + oy, id(font_md), "DB  %.0f", std::isfinite(known) ? known : 0.0f);
-        it.print(1 + ox, 93 + oy, id(font_sm), "LAST RX");
-        it.printf(1 + ox, 105 + oy, id(font_md), "%s", age_buf);
-      } else if (page == 1) {
-        // === PAGE 1: RF SIGNAL & AIRTIME ===
-        const float cu = id(channel_util_sensor).state;
-        const float au = id(air_util_tx_sensor).state;
-        const float cu_safe = std::isfinite(cu) ? std::clamp(cu, 0.0f, 100.0f) : 0.0f;
+        // 1) Nodes block (y=2..38)
+        it.print(1 + ox, 2 + oy, id(font_sm), "NODES");
+        if (on_usb) {
+          it.filled_rectangle(40 + ox, 2 + oy, 23, 12);
+          it.print(42 + ox, 2 + oy, id(font_sm), COLOR_OFF, "USB");
+        } else if (std::isfinite(bpct)) {
+          it.printf(63 + ox, 2 + oy, id(font_sm), TextAlign::TOP_RIGHT, "%.0f%%", bpct);
+        }
+        it.printf(1 + ox, 15 + oy, id(font_xl), "%.0f", std::isfinite(online) ? online : 0.0f);
+        it.printf(63 + ox, 15 + oy, id(font_sm), TextAlign::TOP_RIGHT, "NB %.0f",
+                  std::isfinite(nbrs) ? nbrs : 0.0f);
+        it.printf(63 + ox, 27 + oy, id(font_sm), TextAlign::TOP_RIGHT, "DB %.0f",
+                  std::isfinite(known) ? known : 0.0f);
+        it.line(1 + ox, 40 + oy, 62 + ox, 40 + oy);
 
-        it.print(1 + ox, 17 + oy, id(font_sm), "RSSI");
+        // 2) RSSI & RF block (y=43..89)
+        it.print(1 + ox, 43 + oy, id(font_sm), "RSSI");
         const int bars = heltec_mesh::rssi_bars(id(last_rssi_val));
         for (int b = 0; b < 5; ++b) {
           const int bh = 3 + b * 2;
           const int bx = 42 + b * 4 + ox;
-          const int by = 28 - bh + oy;
+          const int by = 54 - bh + oy;
           if (b < bars) {
             it.filled_rectangle(bx, by, 3, bh);
           } else {
-            it.draw_pixel_at(bx + 1, 27 + oy);
+            it.draw_pixel_at(bx + 1, 53 + oy);
           }
         }
         if (std::isfinite(id(last_rssi_val))) {
-          it.printf(1 + ox, 31 + oy, id(font_xl), "%.0f", id(last_rssi_val));
-          it.printf(1 + ox, 57 + oy, id(font_md), "SNR%+.0f", id(last_snr_val));
+          it.printf(1 + ox, 55 + oy, id(font_xl), "%.0f", id(last_rssi_val));
+          it.printf(1 + ox, 79 + oy, id(font_sm), "S%+.0f", id(last_snr_val));
         } else {
-          it.print(1 + ox, 35 + oy, id(font_md), "idle");
-          it.print(1 + ox, 57 + oy, id(font_md), "SNR --");
+          it.print(1 + ox, 59 + oy, id(font_md), "idle");
+          it.print(1 + ox, 79 + oy, id(font_sm), "S--");
         }
-        it.printf(1 + ox, 77 + oy, id(font_sm), "CH %4.1f%%", cu_safe);
-        it.rectangle(1 + ox, 92 + oy, 61, 8);
-        const int cu_fill = static_cast<int>(cu_safe * 57.0f / 100.0f + 0.5f);
-        if (cu_fill > 0) it.filled_rectangle(3 + ox, 94 + oy, std::min(57, cu_fill), 4);
-        it.printf(1 + ox, 105 + oy, id(font_sm), "TX %4.1f%%", std::isfinite(au) ? au : 0.0f);
-      } else if (page == 2) {
-        // === PAGE 2: PACKET TRAFFIC & ACTIVE CHANNEL ===
-        const float rx = id(mesh_rx_packets).state;
-        const float tx = id(mesh_tx_packets).state;
-        const float rel = id(mesh_relayed_packets).state;
+        it.printf(63 + ox, 79 + oy, id(font_sm), TextAlign::TOP_RIGHT, "%s", age_buf);
+        it.line(1 + ox, 92 + oy, 62 + ox, 92 + oy);
 
-        it.print(1 + ox, 17 + oy, id(font_sm), "TRAFFIC");
-        it.printf(1 + ox, 32 + oy, id(font_md), "RX %.0f", std::isfinite(rx) ? rx : 0.0f);
-        it.printf(1 + ox, 49 + oy, id(font_md), "TX %.0f", std::isfinite(tx) ? tx : 0.0f);
-        it.printf(1 + ox, 66 + oy, id(font_md), "RL %.0f", std::isfinite(rel) ? rel : 0.0f);
-        it.line(1 + ox, 85 + oy, 62 + ox, 85 + oy);
-        it.print(1 + ox, 89 + oy, id(font_sm), "TX CHAN");
-        it.printf(1 + ox, 103 + oy, id(font_md), "%s",
+        // 3) Channel status block (y=95..125)
+        it.printf(1 + ox, 95 + oy, id(font_sm), "%s",
                   heltec_mesh::utf8_slice(id(tx_channel_select).current_option(), 0, 7).c_str());
-      } else if (page == 3) {
-        // === PAGE 3: LAST MESSAGE (auto-pops 25s on incoming text) ===
-        if (id(has_msg)) {
-          const float msg_age_s = static_cast<float>(millis() - id(last_msg_ms)) / 1000.0f;
+        it.printf(63 + ox, 95 + oy, id(font_sm), TextAlign::TOP_RIGHT, "%s", mqtt_ok ? "MQ" : "--");
+        it.printf(1 + ox, 107 + oy, id(font_sm), "CH%.0f%%", cu_safe);
+        it.printf(63 + ox, 107 + oy, id(font_sm), TextAlign::TOP_RIGHT, "R%.0f",
+                  std::isfinite(rx) ? rx : 0.0f);
+        it.rectangle(1 + ox, 120 + oy, 61, 6);
+        const int cu_fill = static_cast<int>(cu_safe * 57.0f / 100.0f + 0.5f);
+        if (cu_fill > 0) it.filled_rectangle(3 + ox, 122 + oy, std::min(57, cu_fill), 2);
+      } else {
+        // === PAGE 1: 24H ACTIVITY CHART + LAST MESSAGES ===
+        auto &hist = heltec_mesh::activity_24h();
+        const uint32_t total24 = hist.total_24h(now_ms);
+        const uint16_t peak24 = std::max<uint16_t>(1, hist.max_24h(now_ms));
+
+        it.print(1 + ox, 2 + oy, id(font_sm), "24H");
+        it.printf(63 + ox, 2 + oy, id(font_sm), TextAlign::TOP_RIGHT, "%u", (unsigned) total24);
+
+        // 24 hourly bars across x=2..61, y=15..44 (height up to 28px).
+        it.line(1 + ox, 45 + oy, 62 + ox, 45 + oy);
+        for (size_t h = 0; h < heltec_mesh::ActivityHistory24h::kHours; ++h) {
+          const uint16_t cnt = hist.count_at(now_ms, h);
+          if (cnt == 0) continue;
+          const int bh = std::max(2, static_cast<int>((static_cast<uint32_t>(cnt) * 28u) / peak24));
+          const int bx = 2 + static_cast<int>((h * 58u) / 23u) + ox;
+          it.filled_rectangle(bx, 45 - bh + oy, 2, bh);
+        }
+        it.line(1 + ox, 48 + oy, 62 + ox, 48 + oy);
+
+        // Last messages (y=51..126).
+        const auto &mh = heltec_mesh::messages();
+        auto short_id = [](const std::string &s) -> std::string {
+          return s.size() > 4 ? s.substr(s.size() - 4) : s;
+        };
+        if (mh.latest.valid) {
+          const char ch0 = mh.latest.channel.empty() ? '?' : mh.latest.channel[0];
+          const float age0 = static_cast<float>(now_ms - mh.latest.rx_ms) / 1000.0f;
           char age_buf[10];
-          fmt_age(msg_age_s, age_buf, sizeof(age_buf));
-          const char ch_tag = id(last_msg_channel_str).empty() ? '?' : id(last_msg_channel_str)[0];
-          it.printf(1 + ox, 17 + oy, id(font_sm), "[%c] %s", ch_tag, age_buf);
-          it.printf(1 + ox, 30 + oy, id(font_sm), "%s", id(last_msg_from_str).c_str());
-          it.line(1 + ox, 43 + oy, 62 + ox, 43 + oy);
-          for (int line = 0; line < 6; ++line) {
-            const std::string chunk = heltec_mesh::utf8_slice(id(last_msg_text_str), line * 9u, 9u);
-            if (chunk.empty()) break;
-            it.printf(1 + ox, 46 + line * 12 + oy, id(font_sm), "%s", chunk.c_str());
+          fmt_age(age0, age_buf, sizeof(age_buf));
+          it.printf(1 + ox, 50 + oy, id(font_sm), "[%c]%s", ch0, short_id(mh.latest.sender).c_str());
+          it.printf(63 + ox, 50 + oy, id(font_sm), TextAlign::TOP_RIGHT, "%s", age_buf);
+
+          if (mh.previous.valid) {
+            it.printf(1 + ox, 62 + oy, id(font_sm), "%s",
+                      heltec_mesh::utf8_slice(mh.latest.text, 0, 9).c_str());
+            it.printf(1 + ox, 74 + oy, id(font_sm), "%s",
+                      heltec_mesh::utf8_slice(mh.latest.text, 9, 9).c_str());
+            for (int x = 2; x < 62; x += 3) it.draw_pixel_at(x + ox, 88 + oy);
+
+            const char ch1 = mh.previous.channel.empty() ? '?' : mh.previous.channel[0];
+            it.printf(1 + ox, 90 + oy, id(font_sm), "[%c]%s", ch1, short_id(mh.previous.sender).c_str());
+            it.printf(1 + ox, 102 + oy, id(font_sm), "%s",
+                      heltec_mesh::utf8_slice(mh.previous.text, 0, 9).c_str());
+            it.printf(1 + ox, 114 + oy, id(font_sm), "%s",
+                      heltec_mesh::utf8_slice(mh.previous.text, 9, 9).c_str());
+          } else {
+            for (int line = 0; line < 5; ++line) {
+              const std::string chunk = heltec_mesh::utf8_slice(mh.latest.text, line * 9u, 9u);
+              if (chunk.empty()) break;
+              it.printf(1 + ox, 63 + line * 12 + oy, id(font_sm), "%s", chunk.c_str());
+            }
           }
         } else {
-          it.print(1 + ox, 17 + oy, id(font_sm), "CHAT");
-          it.print(1 + ox, 36 + oy, id(font_md), "No msgs");
-          it.print(1 + ox, 62 + oy, id(font_sm), "Srbija");
-          it.print(1 + ox, 77 + oy, id(font_sm), "MedFast");
-        }
-      } else if (page == 4) {
-        // === PAGE 4: POWER, BATTERY & CONNECTIVITY ===
-        it.printf(1 + ox, 17 + oy, id(font_sm), "%s", on_usb ? "USB PWR" : "BATTERY");
-        if (std::isfinite(bpct)) {
-          it.printf(1 + ox, 30 + oy, id(font_xl), "%.0f%%", bpct);
-        } else {
-          it.print(1 + ox, 30 + oy, id(font_xl), "USB");
-        }
-        it.rectangle(1 + ox, 57 + oy, 58, 9);
-        it.filled_rectangle(59 + ox, 59 + oy, 3, 5);
-        const float bp_safe = std::isfinite(bpct) ? std::clamp(bpct, 0.0f, 100.0f) : (on_usb ? 100.0f : 0.0f);
-        const int bp_fill = static_cast<int>(bp_safe * 54.0f / 100.0f + 0.5f);
-        if (bp_fill > 0) it.filled_rectangle(3 + ox, 59 + oy, std::min(54, bp_fill), 5);
-
-        if (std::isfinite(bv)) {
-          it.printf(1 + ox, 71 + oy, id(font_md), "%.2f V", bv);
-        } else {
-          it.print(1 + ox, 71 + oy, id(font_md), "-- V");
-        }
-        it.printf(1 + ox, 90 + oy, id(font_sm), "WF %.0fdB", std::isfinite(wrssi) ? wrssi : 0.0f);
-        it.printf(1 + ox, 104 + oy, id(font_sm), "MQ %s", mqtt_ok ? "OK" : "DOWN");
-      } else {
-        // === PAGE 5: NODE IDENTITY, RADIO & SYSTEM ===
-        const float up_s = id(node_uptime_sensor).state;
-        const uint32_t up = std::isfinite(up_s) ? static_cast<uint32_t>(up_s) : 0u;
-        const uint32_t days = up / 86400u;
-        const uint32_t hrs = (up % 86400u) / 3600u;
-        const uint32_t mins = (up % 3600u) / 60u;
-
-        it.print(1 + ox, 17 + oy, id(font_xl), "${node_short_name}");
-        it.printf(1 + ox, 43 + oy, id(font_sm), "%s", id(mesh_node_id).state.c_str());
-        it.print(1 + ox, 58 + oy, id(font_md), "869.525");
-        it.print(1 + ox, 75 + oy, id(font_sm), "SF9 250k");
-        const std::string &ip = id(wifi_ip_sensor).state;
-        const size_t dot = ip.rfind('.');
-        it.printf(1 + ox, 90 + oy, id(font_sm), "IP %s",
-                  dot != std::string::npos ? ip.substr(dot).c_str() : "--");
-        if (days > 0) {
-          it.printf(1 + ox, 104 + oy, id(font_sm), "UP %ud%02uh", (unsigned) days, (unsigned) hrs);
-        } else {
-          it.printf(1 + ox, 104 + oy, id(font_sm), "UP %02u:%02u", (unsigned) hrs, (unsigned) mins);
-        }
-      }
-
-      // Bottom 6-page indicator bar (y=123..126).
-      for (uint8_t p = 0; p < heltec_mesh::kDisplayPages; ++p) {
-        const int px = 10 + p * 8 + ox;
-        if (p == page) {
-          it.filled_rectangle(px, 123 + oy, 5, 3);
-        } else {
-          it.filled_rectangle(px + 1, 124 + oy, 2, 2);
+          it.print(1 + ox, 56 + oy, id(font_md), "No msgs");
+          it.print(1 + ox, 80 + oy, id(font_sm), "Srbija");
+          it.print(1 + ox, 95 + oy, id(font_sm), "MedFast");
+          it.print(1 + ox, 112 + oy, id(font_sm), "${node_long_name}");
         }
       }
 
@@ -625,7 +583,9 @@ text:
             if (x.empty()) return;
             const std::string ch = id(tx_channel_select).current_option();
             id(mesh_node).send_text(x, 0xFFFFFFFFu, ch, false);
-            heltec_mesh::airtime().record_tx(millis(), x.size() + 24u);
+            const uint32_t now = millis();
+            heltec_mesh::airtime().record_tx(now, x.size() + 24u);
+            heltec_mesh::activity_24h().record_packet(now);
             ESP_LOGI("mesh", "TX text on %s: %s", ch.c_str(), x.c_str());
 
 button:

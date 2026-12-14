@@ -84,18 +84,40 @@ int main() {
     assert(no_batt.update(0.10f) == heltec_mesh::PowerSource::UsbNoBattery);
     assert(heltec_mesh::is_external_power(no_batt.current));
 
-    // OLED policy: always-on on USB, night dimming, anti-burn-in shift, 6-page auto-cycle, battery 30s timeout.
+    // OLED policy: always-on on USB, night dimming, anti-burn-in shift, 2-page auto-cycle, battery 30s timeout.
     const auto day_usb = heltec_mesh::evaluate_display(
-        heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 120000u, 0u, 0u, false,
+        heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 126000u, 0u, 0u, false,
         0u, 0u, 14, true);
     assert(day_usb.screen_on && std::fabs(day_usb.contrast - 0.35f) < 0.001f);
     assert(day_usb.shift_x >= -1 && day_usb.shift_x <= 1);
     assert(day_usb.shift_y >= -1 && day_usb.shift_y <= 1);
     assert(day_usb.page == 0);
     const auto next_page = heltec_mesh::evaluate_display(
-        heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 125000u, 0u, 0u, false,
+        heltec_mesh::OledMode::Auto, heltec_mesh::PowerSource::ExternalUsb, 133000u, 0u, 0u, false,
         0u, 0u, 14, true);
     assert(next_page.page == 1);
+
+    // 24h rolling packet activity chart & 2-message ring.
+    heltec_mesh::ActivityHistory24h hist;
+    hist.record_packet(1000u);
+    hist.record_packet(2000u);
+    assert(hist.count_at(3000u, 23) == 2);
+    assert(hist.total_24h(3000u) == 2);
+    // Advance 2 hours -> old count shifts left by 2 slots.
+    hist.record_packet(7203000u);
+    assert(hist.count_at(7203000u, 21) == 2);
+    assert(hist.count_at(7203000u, 22) == 0);
+    assert(hist.count_at(7203000u, 23) == 1);
+    assert(hist.total_24h(7203000u) == 3);
+    assert(hist.max_24h(7203000u) == 2);
+    // Advance 25 hours -> fully expires old buckets.
+    assert(hist.total_24h(7203000u + 25u * 3600000u) == 0);
+
+    heltec_mesh::MessageHistory mh;
+    mh.push("!00000001", "Srbija", "First", 100u);
+    assert(mh.latest.valid && !mh.previous.valid);
+    mh.push("!00000002", "MediumFast", "Second", 200u);
+    assert(mh.latest.text == "Second" && mh.previous.text == "First");
 
     // UTF-8 safe slicing for Cyrillic & Serbian Latin on 64px portrait OLED.
     assert(heltec_mesh::utf8_slice("Привет, Белград!", 0, 6) == "Привет");

@@ -179,8 +179,8 @@ struct DisplayDecision {
   std::uint8_t page;
 };
 
-inline constexpr std::uint8_t kDisplayPages = 6;
-inline constexpr std::uint8_t kMessagePage = 3;
+inline constexpr std::uint8_t kDisplayPages = 2;
+inline constexpr std::uint8_t kMessagePage = 1;
 
 inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::uint32_t now_ms,
                                         std::uint32_t last_wake_ms, std::uint32_t last_msg_ms,
@@ -208,8 +208,8 @@ inline DisplayDecision evaluate_display(OledMode mode, PowerSource power, std::u
   const std::int8_t shift_x = static_cast<std::int8_t>(shift_step % 3u) - 1;
   const std::int8_t shift_y = static_cast<std::int8_t>(shift_step / 3u) - 1;
 
-  // Auto-cycle all 6 big-font pages every 5s; pop message page for 25s on new text.
-  std::uint8_t page = static_cast<std::uint8_t>((now_ms / 5000u) % kDisplayPages);
+  // Auto-cycle between the 2 pages every 7s; pop message+chart page for 25s on new text.
+  std::uint8_t page = static_cast<std::uint8_t>((now_ms / 7000u) % kDisplayPages);
   if (manual_page_until_ms != 0 &&
       static_cast<std::int32_t>(manual_page_until_ms - now_ms) > 0) {
     page = static_cast<std::uint8_t>(manual_page % kDisplayPages);
@@ -326,6 +326,99 @@ inline PowerEstimator &power() {
 
 inline AirtimeTracker &airtime() {
   static AirtimeTracker instance;
+  return instance;
+}
+
+// Rolling 24-hour LoRa packet activity tracker (24 hourly buckets, oldest=0 .. current=23).
+struct ActivityHistory24h {
+  static constexpr std::size_t kHours = 24;
+  static constexpr std::uint64_t kHourMs = 3600000ULL;
+
+  std::array<std::uint16_t, kHours> buckets{};
+  std::uint64_t total_ms = 0;
+  std::uint32_t last_millis = 0;
+  std::uint64_t last_hour_id = 0;
+  bool initialized = false;
+
+  void advance(std::uint32_t now_ms) {
+    if (!initialized) {
+      initialized = true;
+      last_millis = now_ms;
+      total_ms = now_ms;
+      last_hour_id = total_ms / kHourMs;
+      return;
+    }
+    const std::uint32_t delta = static_cast<std::uint32_t>(now_ms - last_millis);
+    last_millis = now_ms;
+    total_ms += delta;
+    const std::uint64_t hour_id = total_ms / kHourMs;
+    if (hour_id <= last_hour_id) return;
+    const std::uint64_t diff = hour_id - last_hour_id;
+    if (diff >= kHours) {
+      buckets.fill(0);
+    } else {
+      for (std::uint64_t step = 1; step <= diff; ++step) {
+        buckets[(last_hour_id + step) % kHours] = 0;
+      }
+    }
+    last_hour_id = hour_id;
+  }
+
+  void record_packet(std::uint32_t now_ms) {
+    advance(now_ms);
+    auto &slot = buckets[last_hour_id % kHours];
+    if (slot < UINT16_MAX) ++slot;
+  }
+
+  // index 0 = 23h ago (leftmost), index 23 = current hour (rightmost).
+  std::uint16_t count_at(std::uint32_t now_ms, std::size_t index) {
+    advance(now_ms);
+    if (index >= kHours) return 0;
+    const std::size_t slot = static_cast<std::size_t>((last_hour_id + 1 + index) % kHours);
+    return buckets[slot];
+  }
+
+  std::uint32_t total_24h(std::uint32_t now_ms) {
+    advance(now_ms);
+    std::uint32_t sum = 0;
+    for (auto c : buckets) sum += c;
+    return sum;
+  }
+
+  std::uint16_t max_24h(std::uint32_t now_ms) {
+    advance(now_ms);
+    std::uint16_t m = 0;
+    for (auto c : buckets) m = std::max(m, c);
+    return m;
+  }
+};
+
+struct RecentMessage {
+  std::string sender;
+  std::string channel;
+  std::string text;
+  std::uint32_t rx_ms = 0;
+  bool valid = false;
+};
+
+struct MessageHistory {
+  RecentMessage latest{};
+  RecentMessage previous{};
+
+  void push(const std::string &sender, const std::string &channel, const std::string &text,
+            std::uint32_t rx_ms) {
+    if (latest.valid) previous = latest;
+    latest = RecentMessage{sender, channel, text, rx_ms, true};
+  }
+};
+
+inline ActivityHistory24h &activity_24h() {
+  static ActivityHistory24h instance;
+  return instance;
+}
+
+inline MessageHistory &messages() {
+  static MessageHistory instance;
   return instance;
 }
 
