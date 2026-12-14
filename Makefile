@@ -32,4 +32,4 @@ check: ; nix flake check --no-update-lock-file
 eval: ; nix eval --no-update-lock-file .#nixosConfigurations.rpi5-home.config.system.build.toplevel.drvPath
 build: ; nix build --no-update-lock-file --no-link .#nixosConfigurations.rpi5-home.config.system.build.toplevel
 secrets-edit: ; $(SOPS) secrets/rpi5-home.yaml
-deploy: ; nixos-rebuild switch --flake .#rpi5-home --target-host "$(TARGET)" --use-remote-sudo
+deploy: ; nixos-rebuild switch --flake .#rpi5-home --build-host "$(TARGET)" --target-host "$(TARGET)" --elevate=sudo
