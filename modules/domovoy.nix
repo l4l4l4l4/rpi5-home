@@ -71,6 +71,14 @@
         mesh_rx_packets = "homeassistant/sensor/heltec-mesh/mesh_rx_packets/config";
         mesh_tx_packets = "homeassistant/sensor/heltec-mesh/mesh_tx_packets/config";
         mesh_relayed_packets = "homeassistant/sensor/heltec-mesh/mesh_relayed_packets/config";
+        mesh_rx_rate = "homeassistant/sensor/heltec-mesh/mesh_rx_rate/config";
+        mesh_tx_rate = "homeassistant/sensor/heltec-mesh/mesh_tx_rate/config";
+        mesh_relayed_rate = "homeassistant/sensor/heltec-mesh/mesh_relayed_rate/config";
+        mesh_pkt_text_rate = "homeassistant/sensor/heltec-mesh/packets_text_rate/config";
+        mesh_pkt_nodeinfo_rate = "homeassistant/sensor/heltec-mesh/packets_nodeinfo_rate/config";
+        mesh_pkt_telemetry_rate = "homeassistant/sensor/heltec-mesh/packets_telemetry_rate/config";
+        mesh_pkt_position_rate = "homeassistant/sensor/heltec-mesh/packets_position_rate/config";
+        mesh_pkt_other_rate = "homeassistant/sensor/heltec-mesh/packets_other_rate/config";
         mesh_last_rssi = "homeassistant/sensor/heltec-mesh/last_rx_rssi/config";
         mesh_last_snr = "homeassistant/sensor/heltec-mesh/last_rx_snr/config";
         mesh_channel_util = "homeassistant/sensor/heltec-mesh/channel_utilization/config";
@@ -177,6 +185,136 @@
               ];
             }
             {
+              title = "Узлы сети";
+              widgets = [
+                {
+                  type = "table";
+                  title = "Услышанные узлы";
+                  props = {
+                    id_prefix = "homeassistant/sensor/mesh_";
+                    strip_name_prefix = "Mesh ";
+                    name_label = "Узел";
+                    columns = [
+                      {
+                        key = "rssi";
+                        label = "RSSI";
+                      }
+                      {
+                        key = "snr";
+                        label = "SNR";
+                      }
+                      {
+                        key = "battery_level";
+                        label = "Батарея";
+                      }
+                      {
+                        key = "voltage";
+                        label = "Напр.";
+                      }
+                      {
+                        key = "channel_utilization";
+                        label = "Эфир";
+                      }
+                      {
+                        key = "temperature";
+                        label = "Темп.";
+                      }
+                      {
+                        key = "position";
+                        label = "Позиция";
+                      }
+                    ];
+                  };
+                }
+              ];
+            }
+            {
+              title = "Статистика и графики";
+              widgets = [
+                {
+                  type = "chart";
+                  title = "Типы пакетов, пак/мин";
+                  entities = [
+                    "mesh_pkt_text_rate"
+                    "mesh_pkt_nodeinfo_rate"
+                    "mesh_pkt_telemetry_rate"
+                    "mesh_pkt_position_rate"
+                    "mesh_pkt_other_rate"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Трафик пакетов (RX / TX / Relay), пак/мин";
+                  entities = [
+                    "mesh_rx_rate"
+                    "mesh_tx_rate"
+                    "mesh_relayed_rate"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Узлы онлайн, соседи и база";
+                  entities = [
+                    "mesh_nodes_online"
+                    "mesh_neighbors"
+                    "mesh_nodes_known"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Радиосигнал RSSI, dBm";
+                  entities = [
+                    "mesh_last_rssi"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Сигнал/шум SNR, dB";
+                  entities = [
+                    "mesh_last_snr"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Загрузка эфира (ChUtil / AirTX), %";
+                  entities = [
+                    "mesh_channel_util"
+                    "mesh_air_util_tx"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Батарея Heltec, В";
+                  entities = [
+                    "mesh_battery_v"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Заряд батареи, %";
+                  entities = [
+                    "mesh_battery_pct"
+                  ];
+                  period = "24h";
+                }
+                {
+                  type = "chart";
+                  title = "Wi-Fi сигнал, dBm";
+                  entities = [
+                    "mesh_wifi_rssi"
+                  ];
+                  period = "24h";
+                }
+              ];
+            }
+            {
               title = "Нода lalala";
               widgets = [
                 {
@@ -272,80 +410,6 @@
                   type = "button";
                   title = "Отправить NodeInfo";
                   entity = "mesh_broadcast_nodeinfo";
-                }
-              ];
-            }
-            {
-              title = "Статистика и графики";
-              widgets = [
-                {
-                  type = "chart";
-                  title = "Узлы онлайн, соседи и база";
-                  entities = [
-                    "mesh_nodes_online"
-                    "mesh_neighbors"
-                    "mesh_nodes_known"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Радиосигнал RSSI, dBm";
-                  entities = [
-                    "mesh_last_rssi"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Сигнал/шум SNR, dB";
-                  entities = [
-                    "mesh_last_snr"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Загрузка эфира (ChUtil / AirTX), %";
-                  entities = [
-                    "mesh_channel_util"
-                    "mesh_air_util_tx"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Трафик пакетов (RX / TX / Relay)";
-                  entities = [
-                    "mesh_rx_packets"
-                    "mesh_tx_packets"
-                    "mesh_relayed_packets"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Батарея Heltec, В";
-                  entities = [
-                    "mesh_battery_v"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Заряд батареи, %";
-                  entities = [
-                    "mesh_battery_pct"
-                  ];
-                  period = "24h";
-                }
-                {
-                  type = "chart";
-                  title = "Wi-Fi сигнал, dBm";
-                  entities = [
-                    "mesh_wifi_rssi"
-                  ];
-                  period = "24h";
                 }
               ];
             }

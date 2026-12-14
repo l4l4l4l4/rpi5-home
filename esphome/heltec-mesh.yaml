@@ -173,6 +173,7 @@ meshtastic:
           const uint32_t now = millis();
           heltec_mesh::airtime().record_rx(now, payload.size() + 16u);
           heltec_mesh::activity_24h().record_packet(now);
+          heltec_mesh::packet_rates().record_portnum(now, portnum);
           id(last_rssi_val) = rssi;
           id(last_snr_val) = snr;
           id(last_rssi_sensor).publish_state(rssi);
@@ -554,6 +555,46 @@ sensor:
     name: "Air Util TX"
     unit_of_measurement: "%"
     accuracy_decimals: 1
+  - platform: template
+    id: rx_rate_sensor
+    name: "Mesh RX Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: tx_rate_sensor
+    name: "Mesh TX Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: relayed_rate_sensor
+    name: "Mesh Relayed Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: pkt_text_rate_sensor
+    name: "Packets Text Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: pkt_nodeinfo_rate_sensor
+    name: "Packets NodeInfo Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: pkt_telemetry_rate_sensor
+    name: "Packets Telemetry Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: pkt_position_rate_sensor
+    name: "Packets Position Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
+  - platform: template
+    id: pkt_other_rate_sensor
+    name: "Packets Other Rate"
+    unit_of_measurement: "pkt/min"
+    accuracy_decimals: 0
   - platform: uptime
     id: node_uptime_sensor
     name: "Uptime"
@@ -657,6 +698,23 @@ script:
           const uint32_t now = millis();
           id(channel_util_sensor).publish_state(heltec_mesh::airtime().channel_utilization_pct(now));
           id(air_util_tx_sensor).publish_state(heltec_mesh::airtime().air_util_tx_pct(now));
+          const float rxt = id(mesh_rx_packets).state;
+          const float txt = id(mesh_tx_packets).state;
+          const float rlt = id(mesh_relayed_packets).state;
+          if (std::isfinite(rxt) && std::isfinite(txt) && std::isfinite(rlt)) {
+            heltec_mesh::packet_rates().sync_cumulative(
+                now, static_cast<uint32_t>(rxt), static_cast<uint32_t>(txt),
+                static_cast<uint32_t>(rlt));
+          }
+          auto &pr = heltec_mesh::packet_rates();
+          id(rx_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Rx));
+          id(tx_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Tx));
+          id(relayed_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Relayed));
+          id(pkt_text_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Text));
+          id(pkt_nodeinfo_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::NodeInfo));
+          id(pkt_telemetry_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Telemetry));
+          id(pkt_position_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Position));
+          id(pkt_other_rate_sensor).publish_state(pr.per_min(now, heltec_mesh::PacketRateTracker::Other));
 
   - id: update_display_power
     then:

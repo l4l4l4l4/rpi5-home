@@ -329,6 +329,112 @@ inline AirtimeTracker &airtime() {
   return instance;
 }
 
+// Rolling 60-second packet-rate tracker (6 x 10s buckets = exact packets/min).
+struct PacketRateTracker {
+  static constexpr std::size_t kBuckets = 6;
+  static constexpr std::uint32_t kBucketMs = 10000u;
+
+  enum Category : std::size_t {
+    Rx = 0,
+    Tx = 1,
+    Relayed = 2,
+    Text = 3,
+    NodeInfo = 4,
+    Telemetry = 5,
+    Position = 6,
+    Other = 7,
+    kCount = 8,
+  };
+
+  std::array<std::array<std::uint16_t, kBuckets>, kCount> buckets{};
+  std::uint32_t last_bucket_id = 0;
+  bool initialized = false;
+  std::uint32_t prev_rx_total = 0;
+  std::uint32_t prev_tx_total = 0;
+  std::uint32_t prev_relayed_total = 0;
+  bool totals_seeded = false;
+
+  void advance(std::uint32_t now_ms) {
+    const std::uint32_t bucket_id = now_ms / kBucketMs;
+    if (!initialized) {
+      initialized = true;
+      last_bucket_id = bucket_id;
+      return;
+    }
+    const std::uint32_t diff = bucket_id - last_bucket_id;
+    if (diff == 0) return;
+    if (diff >= kBuckets) {
+      for (auto &row : buckets) row.fill(0);
+    } else {
+      for (std::uint32_t step = 1; step <= diff; ++step) {
+        const std::size_t idx = (last_bucket_id + step) % kBuckets;
+        for (auto &row : buckets) row[idx] = 0;
+      }
+    }
+    last_bucket_id = bucket_id;
+  }
+
+  void add(std::uint32_t now_ms, Category cat, std::uint32_t delta = 1) {
+    if (delta == 0) return;
+    advance(now_ms);
+    auto &slot = buckets[cat][last_bucket_id % kBuckets];
+    const std::uint32_t next = static_cast<std::uint32_t>(slot) + delta;
+    slot = next > UINT16_MAX ? UINT16_MAX : static_cast<std::uint16_t>(next);
+  }
+
+  // Classifies Meshtastic PortNum into packet-type rate buckets.
+  void record_portnum(std::uint32_t now_ms, std::uint32_t portnum) {
+    switch (portnum) {
+      case 1:  // TEXT_MESSAGE_APP
+        add(now_ms, Text, 1);
+        break;
+      case 3:  // POSITION_APP
+        add(now_ms, Position, 1);
+        break;
+      case 4:  // NODEINFO_APP
+        add(now_ms, NodeInfo, 1);
+        break;
+      case 67:  // TELEMETRY_APP
+        add(now_ms, Telemetry, 1);
+        break;
+      default:
+        add(now_ms, Other, 1);
+        break;
+    }
+  }
+
+  // Converts cumulative meshtastic rx/tx/relayed counters into rolling per-minute rates.
+  void sync_cumulative(std::uint32_t now_ms, std::uint32_t rx_total, std::uint32_t tx_total,
+                       std::uint32_t relayed_total) {
+    advance(now_ms);
+    if (!totals_seeded) {
+      totals_seeded = true;
+      prev_rx_total = rx_total;
+      prev_tx_total = tx_total;
+      prev_relayed_total = relayed_total;
+      return;
+    }
+    if (rx_total >= prev_rx_total) add(now_ms, Rx, rx_total - prev_rx_total);
+    if (tx_total >= prev_tx_total) add(now_ms, Tx, tx_total - prev_tx_total);
+    if (relayed_total >= prev_relayed_total) add(now_ms, Relayed, relayed_total - prev_relayed_total);
+    prev_rx_total = rx_total;
+    prev_tx_total = tx_total;
+    prev_relayed_total = relayed_total;
+  }
+
+  float per_min(std::uint32_t now_ms, Category cat) {
+    advance(now_ms);
+    std::uint32_t sum = 0;
+    for (auto c : buckets[cat]) sum += c;
+    return static_cast<float>(sum);
+  }
+};
+
+inline PacketRateTracker &packet_rates() {
+  static PacketRateTracker instance;
+  return instance;
+}
+
 // Rolling 24-hour LoRa packet activity tracker (24 hourly buckets, oldest=0 .. current=23).
 struct ActivityHistory24h {
   static constexpr std::size_t kHours = 24;

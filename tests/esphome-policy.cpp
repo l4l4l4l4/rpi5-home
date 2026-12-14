@@ -119,6 +119,27 @@ int main() {
     mh.push("!00000002", "MediumFast", "Second", 200u);
     assert(mh.latest.text == "Second" && mh.previous.text == "First");
 
+    // Per-minute packet rates (directions + Meshtastic PortNum types) and 60s expiry.
+    heltec_mesh::PacketRateTracker pr;
+    pr.sync_cumulative(1000u, 10, 2, 1);
+    assert(pr.per_min(1000u, heltec_mesh::PacketRateTracker::Rx) == 0.0f);
+    pr.sync_cumulative(11000u, 15, 4, 3);
+    assert(pr.per_min(11000u, heltec_mesh::PacketRateTracker::Rx) == 5.0f);
+    assert(pr.per_min(11000u, heltec_mesh::PacketRateTracker::Tx) == 2.0f);
+    assert(pr.per_min(11000u, heltec_mesh::PacketRateTracker::Relayed) == 2.0f);
+    pr.record_portnum(12000u, 1);
+    pr.record_portnum(12000u, 4);
+    pr.record_portnum(12000u, 67);
+    pr.record_portnum(12000u, 3);
+    pr.record_portnum(12000u, 70);
+    assert(pr.per_min(15000u, heltec_mesh::PacketRateTracker::Text) == 1.0f);
+    assert(pr.per_min(15000u, heltec_mesh::PacketRateTracker::NodeInfo) == 1.0f);
+    assert(pr.per_min(15000u, heltec_mesh::PacketRateTracker::Telemetry) == 1.0f);
+    assert(pr.per_min(15000u, heltec_mesh::PacketRateTracker::Position) == 1.0f);
+    assert(pr.per_min(15000u, heltec_mesh::PacketRateTracker::Other) == 1.0f);
+    assert(pr.per_min(80000u, heltec_mesh::PacketRateTracker::Rx) == 0.0f);
+    assert(pr.per_min(80000u, heltec_mesh::PacketRateTracker::Text) == 0.0f);
+
     // UTF-8 safe slicing for Cyrillic & Serbian Latin on 64px portrait OLED.
     assert(heltec_mesh::utf8_slice("Привет, Белград!", 0, 6) == "Привет");
     assert(heltec_mesh::utf8_slice("Привет, Белград!", 8, 7) == "Белград");
