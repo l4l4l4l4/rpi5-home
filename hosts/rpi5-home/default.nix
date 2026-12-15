@@ -4,7 +4,7 @@
   modulesPath,
   nixos-hardware,
   pkgs,
-  self,
+  rev ? null,
   ...
 }:
 
@@ -120,10 +120,6 @@ in
   system.configurationRevision = "7cb8f1da2fdd64d1d19186f55f2498bc2c21b6da";
 
   nix.settings = {
-    experimental-features = [
-      "nix-command"
-      "flakes"
-    ];
     trusted-users = [
       "root"
       "boobay"
@@ -406,11 +402,11 @@ in
       #!${pkgs.runtimeShell}
       set -euo pipefail
       case "''${1:-}" in
-        --configuration-revision) printf '%s\n' '${self.rev or self.dirtyRev or ""}' ;;
+        --configuration-revision) printf '%s\n' '${if rev != null then rev else ""}' ;;
         --json)
           printf '%s\n' '${
             builtins.toJSON {
-              configurationRevision = self.rev or self.dirtyRev or null;
+              configurationRevision = rev;
               nixosVersion = config.system.nixos.version;
               nixpkgsRevision = config.system.nixos.revision;
             }
