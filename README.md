@@ -6,13 +6,13 @@ It combines audio routing, a resilient Wayland kiosk, local home-automation serv
 
 ## Layout
 
-- `npins/` — pinned `nixpkgs`, `nixos-hardware`, and `sops-nix` sources (`npins show`, `npins update`).
+- `npins/` — pinned `nixpkgs`, `nixos-hardware`, `sops-nix`, and `domovoy` sources (`npins show`, `npins update`).
 - `system.nix` — NixOS `eval-config.nix` entrypoint for `nixos-rebuild --no-flake --file ./system.nix`.
 - `default.nix` / `shell.nix` — helper packages, formatter, and dev shell.
 - `hosts/rpi5-home/` — host hardware, boot, networking, and service wiring.
 - `modules/lan-audio.nix` — PipeWire, BlueZ (LDAC sink), ROC network audio receiver, and USB DAC routing.
 - `modules/grafana-kiosk.nix` — Cage/Chromium playlist kiosk with an embedded local outage page, bounded health probing, and exponential restart supervision.
-- `modules/domovoy.nix` — local MQTT dashboard and SQLite historian (uses `sources.domovoy` when pinned in `npins`, otherwise `../domovoy`).
+- `modules/domovoy.nix` — local MQTT dashboard and SQLite historian.
 - `modules/esphome.nix` — ESPHome device management and runtime secret wiring.
 - `modules/meshtastic-bridge.nix` — Meshtastic bridge service.
 - `modules/router-watchdog.nix` — dual-protocol (ICMP + TCP/443) external connectivity monitor with a persistent fsync'd one-attempt latch before requesting a LAN gateway reboot.

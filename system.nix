@@ -1,6 +1,6 @@
 {
   sources ? import ./npins,
-  domovoy ? (if sources ? domovoy then sources.domovoy else ../domovoy),
+  domovoy ? sources.domovoy,
   rev ? null,
   system ? "aarch64-linux",
 }:

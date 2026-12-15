@@ -1,5 +1,18 @@
 {
   "pins": {
+    "domovoy": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "l4l4l4l4",
+        "repo": "domovoy"
+      },
+      "branch": "main",
+      "submodules": false,
+      "revision": "9a24dd47c751033db20c2e03d6060cf0e3fc0490",
+      "url": "https://github.com/l4l4l4l4/domovoy/archive/9a24dd47c751033db20c2e03d6060cf0e3fc0490.tar.gz",
+      "hash": "sha256-/muYCU4nF2rjZPnJXajoLHTix487Tw2k1t/o2a024NE="
+    },
     "nixos-hardware": {
       "type": "Git",
       "repository": {
