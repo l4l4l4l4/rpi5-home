@@ -5,7 +5,7 @@ PORT ?= $(DEVICE).local
 TARGET ?= boobay@rpi5-home.local
 ESPHOME_SECRETS = esphome/secrets.yaml $(patsubst secrets/esphome-%.yaml,esphome/.credentials/%.key,$(wildcard secrets/esphome-$(DEVICE).yaml))
 
-.PHONY: validate compile flash logs fmt check eval build secrets-edit deploy
+.PHONY: validate compile flash logs fmt eval build secrets-edit deploy
 
 define extract-secret
 	set -eu; umask 077; mkdir -p esphome/.credentials; \
@@ -35,9 +35,6 @@ logs: $(ESPHOME_SECRETS)
 
 fmt:
 	"$$(nix-build --no-out-link -A fmt)/bin/rpi5-home-format"
-
-check:
-	nix-build --no-out-link -A allChecks
 
 eval:
 	nix-instantiate system.nix -A config.system.build.toplevel

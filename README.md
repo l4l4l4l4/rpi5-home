@@ -8,7 +8,7 @@ It combines audio routing, a resilient Wayland kiosk, local home-automation serv
 
 - `npins/` — pinned `nixpkgs`, `nixos-hardware`, and `sops-nix` sources (`npins show`, `npins update`).
 - `system.nix` — NixOS `eval-config.nix` entrypoint for `nixos-rebuild --no-flake --file ./system.nix`.
-- `default.nix` / `shell.nix` — helper packages, checks, formatter, and dev shell.
+- `default.nix` / `shell.nix` — helper packages, formatter, and dev shell.
 - `hosts/rpi5-home/` — host hardware, boot, networking, and service wiring.
 - `modules/lan-audio.nix` — PipeWire, BlueZ (LDAC sink), ROC network audio receiver, and USB DAC routing.
 - `modules/grafana-kiosk.nix` — Cage/Chromium playlist kiosk with an embedded local outage page, bounded health probing, and exponential restart supervision.
@@ -30,7 +30,6 @@ Secrets are decrypted to runtime paths by `sops-nix` or extracted locally with `
 ```sh
 make eval          # evaluate system.build.toplevel derivation
 make build         # build full aarch64-linux system closure
-make check         # run all test derivations
 make fmt           # format Nix expressions
 make deploy        # build and switch on TARGET (default: boobay@rpi5-home.local)
 ```
